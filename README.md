@@ -35,9 +35,8 @@ gateway that relays one of these APIs under the same path works by pointing `end
 
 2. Give your labels descriptions. The description is the prompt: a precise one labels precisely.
 
-   Labels that record a decision rather than describe the text, such as `wontfix`, `duplicate` or `invalid`,
-   cannot be read off an issue. GitHub's defaults come with descriptions, so leave those out with
-   `exclude-labels` (or delete their descriptions).
+   `duplicate`, `invalid` and `wontfix` record a maintainer's decision rather than anything the text says, so
+   they are excluded by default. Labels such as `question` or `good first issue` are judged like any other.
 
 3. Add `.github/workflows/label.yml`:
 
@@ -59,10 +58,6 @@ gateway that relays one of these APIs under the same path works by pointing `end
          - uses: kenchan/glance-labeler@<commit-sha> # v0
            with:
              api-key: ${{ secrets.OPENAI_API_KEY }}
-             exclude-labels: |
-               duplicate
-               invalid
-               wontfix
    ```
 
    Pin the action to a full commit SHA, as with any third-party action.
@@ -135,17 +130,23 @@ jobs:
       - uses: kenchan/glance-labeler@<commit-sha> # v0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
-          exclude-labels: needs-triage
 ```
 
 The `if:` matters: without it every label added by hand would trigger a run. Labels the action adds itself do
 not, because changes made with `GITHUB_TOKEN` never start a workflow. `needs-triage` stays on the issue; the
-action does not remove labels.
+action does not remove labels, and does not ask about labels already on the issue.
 
 ## Pull requests
 
-The same action on `pull_request_target`, which also works for pull requests from forks. The model sees the title
-and body only.
+The same action on `pull_request_target`, which also works for pull requests from forks. Besides the title and
+body, the model sees the changed files read from the API, one `git diff --stat`-like line each:
+
+```text
+modified  README.md  +12 -3
+added  src/new.js  +40 -0
+```
+
+At most 100 files are listed, followed by `and N more files` when there are more. Diff contents are never sent.
 
 ```yaml
 on:
@@ -177,7 +178,7 @@ checks out or runs pull request code. **Do not add a step that does.**
 | `model` | `gpt-6-luna` | Model to ask. |
 | `endpoint` | `https://api.openai.com/v1/decisions` | Full URL; its path picks the API format. |
 | `threshold` | `0.8` | Apply a label at or above this probability. |
-| `exclude-labels` | *(none)* | Labels never to apply, newline- or comma-separated. |
+| `exclude-labels` | `duplicate, invalid, wontfix` | Labels never to apply, newline- or comma-separated. `''` excludes nothing. |
 | `dry-run` | `false` | Write the summary and outputs, apply nothing. |
 | `issue-number` | *(from the event)* | Issue or pull request to label, for `workflow_dispatch`. |
 | `github-token` | `${{ github.token }}` | Needs `issues: write`, plus `pull-requests: write` for pull requests. |
@@ -201,7 +202,8 @@ Each described label becomes one question, worded as in
 > A maintainer triaging this GitHub issue would put the label "bug" on it. The repository describes that label
 > as: "Something isn't working".
 
-All questions go in one request, alongside `{ kind, title, body }` as structured data. With the OpenAI API they
+All questions go in one request, alongside `{ kind, title, body }` (plus `files` for a pull request) as structured
+data. With the OpenAI API they
 are `predicate` questions; with Jev, `noul` questions. A refused or missing answer means the label is not applied.
 
 ## Security

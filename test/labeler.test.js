@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decide, instructions, MAX_BODY_CHARS, modelInput, plan, STATUS, summary } from '../src/labeler.js';
+import { decide, fileList, instructions, MAX_BODY_CHARS, MAX_FILES, modelInput, plan, STATUS, summary } from '../src/labeler.js';
 
 const subject = { kind: 'issue', number: 7, title: 'Crash', body: 'It crashes.', labels: ['Needs-Triage'] };
 
@@ -51,9 +51,41 @@ describe('modelInput', () => {
     assert.deepEqual(modelInput(subject), { kind: 'issue', title: 'Crash', body: 'It crashes.' });
   });
 
+  it('adds the file list for a pull request', () => {
+    assert.deepEqual(modelInput({ ...subject, kind: 'pull_request', files: 'added  a.js  +1 -0' }), {
+      kind: 'pull_request',
+      title: 'Crash',
+      body: 'It crashes.',
+      files: 'added  a.js  +1 -0',
+    });
+  });
+
   it('truncates a long body', () => {
     const { body } = modelInput({ ...subject, body: 'x'.repeat(MAX_BODY_CHARS + 1) });
     assert.equal(body, `${'x'.repeat(MAX_BODY_CHARS)}\n\n[truncated]`);
+  });
+});
+
+describe('fileList', () => {
+  const file = (i) => ({ filename: `f${i}.js`, status: 'modified', additions: i, deletions: 1, patch: 'diff' });
+
+  it('writes one diffstat line per file, without the patch', () => {
+    assert.equal(
+      fileList([{ filename: 'README.md', status: 'modified', additions: 12, deletions: 3, patch: '+x' }, { filename: 'a b.txt', status: 'removed', additions: 0, deletions: 7 }]),
+      'modified  README.md  +12 -3\nremoved  a b.txt  +0 -7',
+    );
+  });
+
+  it('stops at the cap and counts the rest from the total', () => {
+    const lines = fileList(Array.from({ length: MAX_FILES }, (_, i) => file(i)), 250).split('\n');
+    assert.equal(lines.length, MAX_FILES + 1);
+    assert.equal(lines.at(-2), 'modified  f99.js  +99 -1');
+    assert.equal(lines.at(-1), 'and 150 more files');
+  });
+
+  it('adds no overflow line when everything fits', () => {
+    assert.equal(fileList([file(1)], 1), 'modified  f1.js  +1 -1');
+    assert.equal(fileList([]), '');
   });
 });
 

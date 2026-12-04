@@ -1,4 +1,5 @@
 export const MAX_BODY_CHARS = 6000;
+export const MAX_FILES = 100;
 
 const NOUN = { issue: 'GitHub issue', pull_request: 'GitHub pull request' };
 
@@ -42,7 +43,17 @@ export function plan(repoLabels, subject, excludes = []) {
 export function modelInput(subject) {
   const body =
     subject.body.length > MAX_BODY_CHARS ? `${subject.body.slice(0, MAX_BODY_CHARS)}\n\n[truncated]` : subject.body;
-  return { kind: subject.kind, title: subject.title, body };
+  return { kind: subject.kind, title: subject.title, body, ...(subject.files === undefined ? {} : { files: subject.files }) };
+}
+
+// Paths and line counts only, no patches: jev-labeler measured that diffs cost tokens without improving any label.
+export function fileList(files, total = files.length) {
+  const lines = files
+    .slice(0, MAX_FILES)
+    .map(({ filename, status, additions, deletions }) => `${status}  ${filename}  +${additions} -${deletions}`);
+  const rest = total - lines.length;
+  if (rest > 0) lines.push(`and ${rest} more files`);
+  return lines.join('\n');
 }
 
 export function decide(questions, probabilities, threshold) {

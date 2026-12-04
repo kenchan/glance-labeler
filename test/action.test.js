@@ -10,5 +10,6 @@ it('declares exactly the inputs the code reads, and runs the source directly', a
   const read = [...code.matchAll(/input\('([a-z-]+)'\)/g)].map((match) => match[1]).sort();
 
   assert.deepEqual([...new Set(read)], declared);
+  assert.match(manifest, /^ {4}default: duplicate, invalid, wontfix$/m, 'only labels a maintainer decides are excluded by default');
   assert.match(manifest, /^ {2}using: node24\n {2}main: src\/index\.js$/m);
 });

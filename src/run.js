@@ -1,7 +1,7 @@
 import { appendFile, readFile } from 'node:fs/promises';
 import { apiFor, ask } from './decision.js';
 import { github } from './github.js';
-import { decide, modelInput, plan, summary } from './labeler.js';
+import { decide, fileList, modelInput, plan, summary } from './labeler.js';
 
 export function parseThreshold(raw) {
   if (raw === '') return 0.8;
@@ -62,6 +62,7 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
   let item;
   if (issueNumber) {
     item = await gh.issue(issueNumber);
+    if (item.pull_request) item = await gh.pull(issueNumber);
   } else {
     const event = env.GITHUB_EVENT_PATH ? JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8')) : {};
     item = event.pull_request ?? event.issue;
@@ -72,6 +73,7 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
     }
   }
   const subject = toSubject(item);
+  if (subject.kind === 'pull_request') subject.files = fileList(await gh.files(subject.number), item.changed_files);
 
   const { questions, skipped } = plan(await gh.labels(), subject, excludes);
   const answer = questions.length

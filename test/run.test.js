@@ -20,7 +20,12 @@ const labels = [
 
 const issue = { number: 12, title: 'Crash', body: 'It crashes on start.', labels: [{ name: 'needs-triage' }] };
 
-function fakeFetch({ repoLabels = labels, answers, issueResponse = issue } = {}) {
+const prFiles = [
+  { filename: 'README.md', status: 'modified', additions: 12, deletions: 3, patch: '@@ secret diff @@' },
+  { filename: 'src/new.js', status: 'added', additions: 40, deletions: 0 },
+];
+
+function fakeFetch({ repoLabels = labels, answers, issueResponse = issue, pullResponse, files = prFiles } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
     const method = init.method ?? 'GET';
@@ -32,6 +37,8 @@ function fakeFetch({ repoLabels = labels, answers, issueResponse = issue } = {})
     const page = Number(new URL(url).searchParams.get('page') ?? 1);
     if (url.startsWith(`${API}/repos/o/r/labels`)) return reply(repoLabels.slice((page - 1) * 100, page * 100));
     if (url === `${API}/repos/o/r/issues/${issueResponse.number}` && method === 'GET') return reply(issueResponse);
+    if (pullResponse && url === `${API}/repos/o/r/pulls/${pullResponse.number}`) return reply(pullResponse);
+    if (url.match(/\/pulls\/\d+\/files\?per_page=100$/)) return reply(files);
     if (url.endsWith('/labels') && method === 'POST') return reply([]);
     return new Response('not found', { status: 404 });
   };
@@ -94,6 +101,7 @@ describe('run', () => {
     await run({ env, fetch, log });
 
     const decision = calls.find((call) => call.url === DECISIONS);
+    assert.equal(calls.some((call) => call.url.includes('/pulls/')), false, 'an issue has no file list');
     assert.equal(decision.headers.authorization, 'Bearer sk-test');
     assert.deepEqual(decision.body.input[0].content[0].data, { kind: 'issue', title: 'Crash', body: 'It crashes on start.' });
     assert.deepEqual(
@@ -136,22 +144,38 @@ describe('run', () => {
 
   it('fetches the issue named by issue-number, for workflow_dispatch', async () => {
     const { env, log } = await setup({ event: { inputs: { issue: '34' } }, eventName: 'workflow_dispatch', inputs: { 'issue-number': '34' } });
-    const { calls, fetch } = fakeFetch({ issueResponse: { ...issue, number: 34, pull_request: {} } });
+    const { calls, fetch } = fakeFetch({
+      issueResponse: { ...issue, number: 34, pull_request: {} },
+      pullResponse: { ...issue, number: 34, head: {}, changed_files: 102 },
+    });
 
     const result = await run({ env, fetch, log });
 
     assert.equal(result.subject.kind, 'pull_request');
+    assert.equal(
+      calls.find((call) => call.url === DECISIONS).body.input[0].content[0].data.files,
+      'modified  README.md  +12 -3\nadded  src/new.js  +40 -0\nand 100 more files',
+      'the total comes from the pull request, which the issues API does not report',
+    );
     assert.match(calls.find((call) => call.url === DECISIONS).body.questions[0].instructions, /GitHub pull request/);
     assert.equal(posts(calls)[0].url, `${API}/repos/o/r/issues/34/labels`);
   });
 
   it('labels a pull request from a pull_request_target event', async () => {
-    const pull = { number: 5, title: 'Fix typo', body: '', labels: [], head: { sha: 'abc' } };
+    const pull = { number: 5, title: 'Fix typo', body: '', labels: [], head: { sha: 'abc' }, changed_files: 2 };
     const { env, log } = await setup({ event: { pull_request: pull }, eventName: 'pull_request_target' });
     const { calls, fetch } = fakeFetch();
 
     await run({ env, fetch, log });
 
+    assert.ok(calls.some((call) => call.url === `${API}/repos/o/r/pulls/5/files?per_page=100`));
+    const sent = calls.find((call) => call.url === DECISIONS);
+    assert.deepEqual(sent.body.input[0].content[0].data, {
+      kind: 'pull_request',
+      title: 'Fix typo',
+      body: '',
+      files: 'modified  README.md  +12 -3\nadded  src/new.js  +40 -0',
+    });
     assert.equal(posts(calls)[0].url, `${API}/repos/o/r/issues/5/labels`);
   });
 
