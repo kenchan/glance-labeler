@@ -201,9 +201,11 @@ runs with your secrets and a write token, whoever opened the pull request. That 
 never checks out or runs pull request code. **Do not add a step that does.**
 
 On a public repository, GitHub blocks `pull_request_target` by default: the run ends in `startup_failure`, with
-"GitHub restricts `pull_request_target` on public repositories by default" on the run page. Allow the event with an
-[Actions policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
-for the repository.
+"GitHub restricts `pull_request_target` on public repositories by default" on the run page. Allow it for this one
+workflow with an [Actions policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution):
+under **Settings → Actions → Policies**, add an active policy that targets the workflow's path, for example
+`.github/workflows/label.yml`, and restricts events to `pull_request_target`. The event rule is an allowlist, so name
+every event that workflow is triggered by.
 
 ## Inputs
 
