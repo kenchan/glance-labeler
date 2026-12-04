@@ -1,0 +1,55 @@
+name: Glance Labeler
+description: Labels issues and pull requests at a glance. Asks a decision model one yes/no question per described label and gets back only probabilities.
+author: Kenichi Takahashi
+
+branding:
+  icon: tag
+  color: yellow
+
+inputs:
+  api-key:
+    description: API key for the decision model endpoint. Pass it from a repository secret.
+    required: true
+  model:
+    description: Model to ask. Use `jev-1.13.0` (or another Jev version) with the TypeSafe endpoint.
+    required: false
+    default: gpt-6-luna
+  endpoint:
+    description: >-
+      Full URL to POST to. A path ending in `/decisions` speaks the OpenAI Decisions API, one ending in
+      `/systemone` speaks TypeSafe's Jev API. Point it at a gateway that keeps the same path to go through one.
+    required: false
+    default: https://api.openai.com/v1/decisions
+  threshold:
+    description: A label is applied when its probability is at or above this value, between zero and one.
+    required: false
+    default: '0.8'
+  exclude-labels:
+    description: Labels never to apply, separated by newlines or commas.
+    required: false
+    default: ''
+  dry-run:
+    description: Evaluate and write the job summary, but apply nothing.
+    required: false
+    default: 'false'
+  issue-number:
+    description: >-
+      Issue or pull request to label. Defaults to the one in the triggering event; set it for `workflow_dispatch`.
+    required: false
+    default: ''
+  github-token:
+    description: Token used to read labels and add them. Needs `issues: write`.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  labels:
+    description: JSON array of the labels applied, or that would be applied in a dry run.
+  probabilities:
+    description: JSON object mapping each evaluated label to its probability.
+  model:
+    description: The model that answered, as the API reported it.
+
+runs:
+  using: node24
+  main: src/index.js

@@ -1,0 +1,86 @@
+export const MAX_BODY_CHARS = 6000;
+
+const NOUN = { issue: 'GitHub issue', pull_request: 'GitHub pull request' };
+
+export const STATUS = {
+  applied: 'applied',
+  below: 'below threshold',
+  noAnswer: 'no answer',
+  present: 'already on it',
+  excluded: 'excluded',
+  undescribed: 'no description',
+};
+
+// jev-labeler-action's wording, not reworded: its accuracy was measured with exactly this sentence.
+export function instructions(kind, label, description) {
+  return (
+    `A maintainer triaging this ${NOUN[kind]} would put the label "${label}" on it. ` +
+    `The repository describes that label as: "${description}".`
+  );
+}
+
+const canonical = (name) => name.trim().toLowerCase();
+
+export function plan(repoLabels, subject, excludes = []) {
+  const present = new Set(subject.labels.map(canonical));
+  const excluded = new Set(excludes.map(canonical));
+  const questions = [];
+  const skipped = [];
+
+  for (const { name, description } of repoLabels) {
+    const key = canonical(name);
+    const text = description?.trim();
+    if (present.has(key)) skipped.push({ label: name, probability: null, status: STATUS.present });
+    else if (excluded.has(key)) skipped.push({ label: name, probability: null, status: STATUS.excluded });
+    else if (!text) skipped.push({ label: name, probability: null, status: STATUS.undescribed });
+    // Generated ids rather than label names: names are arbitrary text and the APIs constrain question keys.
+    else questions.push({ id: `l${questions.length}`, label: name, instructions: instructions(subject.kind, name, text) });
+  }
+  return { questions, skipped };
+}
+
+export function modelInput(subject) {
+  const body =
+    subject.body.length > MAX_BODY_CHARS ? `${subject.body.slice(0, MAX_BODY_CHARS)}\n\n[truncated]` : subject.body;
+  return { kind: subject.kind, title: subject.title, body };
+}
+
+export function decide(questions, probabilities, threshold) {
+  const applied = [];
+  const byLabel = {};
+  const rows = questions.map(({ id, label }) => {
+    const probability = probabilities[id];
+    if (probability === undefined) return { label, probability: null, status: STATUS.noAnswer };
+    byLabel[label] = probability;
+    const passes = probability >= threshold;
+    if (passes) applied.push(label);
+    return { label, probability, status: passes ? STATUS.applied : STATUS.below };
+  });
+  return { applied, probabilities: byLabel, rows };
+}
+
+export function summary({ subject, model, threshold, dryRun, applied, rows }) {
+  const sorted = [...rows].sort((a, b) => (b.probability ?? -1) - (a.probability ?? -1));
+  const noun = subject.kind === 'pull_request' ? 'Pull request' : 'Issue';
+  const verdict = dryRun
+    ? `Dry run: nothing was applied. Would apply: ${list(applied)}.`
+    : `Applied: ${list(applied)}.`;
+  return [
+    `## Glance Labeler${dryRun ? ' (dry run)' : ''}`,
+    '',
+    `${noun} #${subject.number} · model \`${model}\` · threshold ${threshold}`,
+    '',
+    verdict,
+    '',
+    '| Label | Probability | Result |',
+    '| --- | --- | --- |',
+    ...sorted.map(
+      ({ label, probability, status }) =>
+        `| \`${cell(label)}\` | ${probability === null ? '—' : probability.toFixed(2)} | ${status} |`,
+    ),
+    '',
+  ].join('\n');
+}
+
+const list = (labels) => (labels.length ? labels.map((label) => `\`${cell(label)}\``).join(', ') : 'nothing');
+const cell = (text) => text.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');

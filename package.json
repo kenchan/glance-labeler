@@ -1,0 +1,14 @@
+{
+  "name": "glance-labeler",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GitHub Action that labels issues and pull requests from label descriptions with a decision model",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

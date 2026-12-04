@@ -1,0 +1,32 @@
+export function github({ apiUrl = 'https://api.github.com', token, repository, fetch = globalThis.fetch }) {
+  const request = async (method, path, body) => {
+    const response = await fetch(`${apiUrl}/repos/${repository}${path}`, {
+      method,
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${token}`,
+        'x-github-api-version': '2022-11-28',
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).trim().slice(0, 300);
+      throw new Error(`GitHub ${method} ${path} returned ${response.status}${detail ? `: ${detail}` : ''}`);
+    }
+    return response.json();
+  };
+
+  return {
+    async labels() {
+      const labels = [];
+      for (let page = 1; ; page++) {
+        const batch = await request('GET', `/labels?per_page=100&page=${page}`);
+        labels.push(...batch.map(({ name, description }) => ({ name, description })));
+        if (batch.length < 100) return labels;
+      }
+    },
+    issue: (number) => request('GET', `/issues/${number}`),
+    addLabels: (number, labels) => request('POST', `/issues/${number}/labels`, { labels }),
+  };
+}
