@@ -160,6 +160,20 @@ describe('run', () => {
     assert.match(text, /\| `bug` \| 0\.970 \| would apply \|/);
   });
 
+  it('asks only about only-labels', async () => {
+    const { env, files, log } = await setup({ inputs: { 'only-labels': 'Doc*' } });
+    const { calls, fetch } = fakeFetch({ answers: [{ type: 'predicate', name: 'l0', probability: 0.9 }] });
+
+    const result = await run({ env, fetch, log });
+
+    assert.deepEqual(
+      calls.find((call) => call.url === DECISIONS).body.questions.map((question) => question.instructions.match(/"([^"]+)"/)[1]),
+      ['docs'],
+    );
+    assert.deepEqual(result.applied, ['docs']);
+    assert.match(await readFile(files.summary, 'utf8'), /\| `bug` \| — \| not in only-labels \|/);
+  });
+
   it('honours threshold and exclude-labels', async () => {
     const { env, log } = await setup({ inputs: { threshold: '0.05', 'exclude-labels': 'bug' } });
     const { calls, fetch } = fakeFetch({ answers: [{ type: 'predicate', name: 'l0', probability: 0.1 }] });
@@ -337,6 +351,25 @@ describe('main', () => {
 
     assert.equal(await failing({ env, fetch, log }), 1);
     assert.equal(logs.at(-1), `::error::${DECISIONS} returned 400: bad%0A::warning::pwned`);
+  });
+
+  it('refuses only-labels together with exclude-labels before any request', async () => {
+    const { env, logs, log } = await setup({ inputs: { 'only-labels': 'kind/*', 'exclude-labels': 'bug' } });
+    const { calls, fetch } = fakeFetch();
+
+    assert.equal(await failing({ env, fetch, log }), 1);
+    assert.deepEqual(calls, []);
+    assert.equal(logs.at(-1), '::error::only-labels and exclude-labels cannot be used together.');
+  });
+
+  it('refuses an endpoint carrying credentials without echoing them', async () => {
+    const { env, logs, log } = await setup({ inputs: { endpoint: 'https://user:hunter2@gw.example.com/v1/decisions' } });
+    const { calls, fetch } = fakeFetch();
+
+    assert.equal(await failing({ env, fetch, log }), 1);
+    assert.deepEqual(calls, []);
+    assert.match(logs.at(-1), /^::error::`endpoint` must not contain credentials/);
+    assert.ok(!logs.at(-1).includes('hunter2') && !logs.at(-1).includes('user'));
   });
 
   it('rejects an endpoint of unknown format before any request', async () => {

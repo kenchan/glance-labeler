@@ -49,7 +49,9 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
   const endpoint = input('endpoint');
   parseEndpoint(endpoint);
   const threshold = parseThreshold(input('threshold'));
+  const only = parseList(input('only-labels'));
   const excludes = parseList(input('exclude-labels'));
+  if (only.length && excludes.length) throw new Error('only-labels and exclude-labels cannot be used together.');
   const dryRun = parseBoolean(input('dry-run'), 'dry-run');
   const issueNumber = input('issue-number');
   if (issueNumber && !/^[1-9]\d*$/.test(issueNumber)) {
@@ -74,7 +76,7 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
   const subject = toSubject(item);
   if (subject.kind === 'pull_request') subject.files = fileList(await gh.files(subject.number), item.changed_files);
 
-  const { questions, skipped } = plan(await gh.labels(), subject, excludes);
+  const { questions, skipped } = plan(await gh.labels(), subject, { only, excludes });
   const answer = questions.length
     ? await ask({ endpoint, apiKey, model, input: modelInput(subject), questions, fetch, sleep })
     : { model, probabilities: {} };

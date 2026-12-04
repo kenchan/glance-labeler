@@ -43,10 +43,17 @@ describe('parseEndpoint', () => {
     assert.throws(() => parseEndpoint('ftp://example.com/v1/decisions'), /must be an https URL/);
   });
 
-  it('names the endpoint without credentials or query', () => {
-    const { where } = parseEndpoint('https://user:secret@gw.example.com/v1/decisions?key=secret#x');
-    assert.equal(where, 'https://gw.example.com/v1/decisions');
-    assert.throws(() => parseEndpoint('https://user:secret@gw.example.com/v1?key=secret'), (error) => !/secret/.test(error.message));
+  it('names the endpoint without its query', () => {
+    assert.equal(parseEndpoint('https://gw.example.com/v1/decisions?key=secret#x').where, 'https://gw.example.com/v1/decisions');
+  });
+
+  it('refuses credentials in the URL without repeating them', () => {
+    for (const endpoint of ['https://user:secret@gw.example.com/v1/decisions', 'https://token@gw.example.com/v1/decisions']) {
+      assert.throws(
+        () => parseEndpoint(endpoint),
+        (error) => /must not contain credentials/.test(error.message) && !/secret|token/.test(error.message),
+      );
+    }
   });
 });
 
@@ -180,12 +187,23 @@ describe('ask on errors', () => {
     assert.deepEqual(result.probabilities, { l0: 1 });
   });
 
-  it('gives up on network errors after three attempts, naming the endpoint without its query', async () => {
-    const { fetch } = recorder(new TypeError('fetch failed'), new TypeError('fetch failed'), new TypeError('fetch failed'));
+  it('gives up on network errors after three attempts, never quoting the error text that carries the URL', async () => {
+    const leaky = () =>
+      new TypeError(`Request to ${endpoint}?key=secret failed`, { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) });
+    const { fetch } = recorder(leaky(), leaky(), leaky());
     await assert.rejects(
       ask({ endpoint: `${endpoint}?key=secret`, apiKey: 'k', model: 'm', input, questions, fetch, sleep: noSleep }),
-      { message: `Could not reach ${endpoint}: fetch failed` },
+      { message: `Could not reach ${endpoint}: ECONNREFUSED` },
     );
+  });
+
+  it('keeps a key in the query out of a real fetch failure', async () => {
+    const closed = 'http://127.0.0.1:9/v1/decisions?key=secret';
+    await assert.rejects(ask({ endpoint: closed, apiKey: 'k', model: 'm', input, questions, sleep: noSleep }), (error) => {
+      assert.match(error.message, /^Could not reach http:\/\/127\.0\.0\.1:9\/v1\/decisions: /);
+      assert.ok(!error.message.includes('secret'));
+      return true;
+    });
   });
 
   it('gives up after three attempts', async () => {

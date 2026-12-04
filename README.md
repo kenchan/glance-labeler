@@ -183,12 +183,20 @@ does.**
 | `model` | `gpt-6-luna` | Model to ask. |
 | `endpoint` | `https://api.openai.com/v1/decisions` | Full `https` URL; its path picks the API format. |
 | `threshold` | `0.8` | Apply a label at or above this probability. |
+| `only-labels` | *(all labels)* | Consider only these labels, newline- or comma-separated. |
 | `exclude-labels` | *(none)* | Labels never to apply, newline- or comma-separated. |
 | `dry-run` | `false` | `true` writes the summary and outputs, and applies nothing. |
 | `issue-number` | *(from the event)* | Issue or pull request to label, for `workflow_dispatch`. |
 | `github-token` | `${{ github.token }}` | Needs `issues: write`, plus `pull-requests: read` for pull requests. |
 
-Labels already on the issue, excluded labels and labels without a description are not sent to the model.
+In both lists a trailing `*` matches a prefix (`kind/*`, `A-*`); no other character is a wildcard. The two lists
+cannot be used together.
+
+A large label set can ask more questions than the API accepts in one request (the OpenAI Decisions API takes 400);
+narrow it with `only-labels`, for example `only-labels: kind/*, sig/*`.
+
+Labels already on the issue, labels outside `only-labels`, excluded labels and labels without a description are not
+sent to the model.
 Bodies longer than 6000 characters are truncated.
 
 ## Outputs
@@ -221,8 +229,8 @@ out-of-range answer means the label is not applied. A reply from which no answer
 
 > [!WARNING]
 > **Anyone who can open an issue or pull request can steer the model through its text.** A model-applied label is
-> never an authorization boundary. Put every label that gates automation in `exclude-labels`: `safe-to-test`,
-> `automerge`, `approved`, and any label that a bot or another workflow acts on.
+> never an authorization boundary. Keep every label that gates automation out of reach, with `only-labels` or
+> `exclude-labels`: `safe-to-test`, `automerge`, `approved`, and any label that a bot or another workflow acts on.
 
 - The model's reply is read for probabilities and the model name only. Nothing in an issue can become a comment,
   a command or a tool call.

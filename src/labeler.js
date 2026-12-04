@@ -9,6 +9,7 @@ export const STATUS = {
   noAnswer: 'no answer',
   present: 'already on it',
   excluded: 'excluded',
+  notOnly: 'not in only-labels',
   undescribed: 'no description',
 };
 
@@ -22,9 +23,21 @@ export function instructions(kind, label, description) {
 
 const canonical = (name) => name.trim().toLowerCase();
 
-export function plan(repoLabels, subject, excludes = []) {
+// Only a trailing `*` is special: label names may contain any other character, so a fuller glob would misread some.
+export function matcher(patterns) {
+  const exact = new Set();
+  const prefixes = [];
+  for (const pattern of patterns.map(canonical)) {
+    if (pattern.endsWith('*')) prefixes.push(pattern.slice(0, -1));
+    else exact.add(pattern);
+  }
+  return (name) => exact.has(canonical(name)) || prefixes.some((prefix) => canonical(name).startsWith(prefix));
+}
+
+export function plan(repoLabels, subject, { only = [], excludes = [] } = {}) {
   const present = new Set(subject.labels.map(canonical));
-  const excluded = new Set(excludes.map(canonical));
+  const isOnly = matcher(only);
+  const isExcluded = matcher(excludes);
   const questions = [];
   const skipped = [];
 
@@ -32,7 +45,8 @@ export function plan(repoLabels, subject, excludes = []) {
     const key = canonical(name);
     const text = description?.trim();
     if (present.has(key)) skipped.push({ label: name, probability: null, status: STATUS.present });
-    else if (excluded.has(key)) skipped.push({ label: name, probability: null, status: STATUS.excluded });
+    else if (only.length && !isOnly(name)) skipped.push({ label: name, probability: null, status: STATUS.notOnly });
+    else if (isExcluded(name)) skipped.push({ label: name, probability: null, status: STATUS.excluded });
     else if (!text) skipped.push({ label: name, probability: null, status: STATUS.undescribed });
     // Generated ids rather than label names: names are arbitrary text and the APIs constrain question keys.
     else questions.push({ id: `l${questions.length}`, label: name, instructions: instructions(subject.kind, name, text) });

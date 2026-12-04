@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decide, fileList, instructions, MAX_BODY_CHARS, MAX_FILES, modelInput, plan, STATUS, summary } from '../src/labeler.js';
+import { decide, fileList, instructions, matcher, MAX_BODY_CHARS, MAX_FILES, modelInput, plan, STATUS, summary } from '../src/labeler.js';
 
 const subject = { kind: 'issue', number: 7, title: 'Crash', body: 'It crashes.', labels: ['Needs-Triage'] };
 
@@ -25,7 +25,7 @@ describe('plan', () => {
   ];
 
   it('asks only about described labels that are neither present nor excluded', () => {
-    const result = plan(repoLabels, subject, ['WONTFIX']);
+    const result = plan(repoLabels, subject, { excludes: ['WONTFIX'] });
     assert.deepEqual(
       result.questions.map(({ id, label }) => [id, label]),
       [
@@ -43,6 +43,72 @@ describe('plan', () => {
         ['blank', STATUS.undescribed],
       ],
     );
+  });
+});
+
+describe('matcher', () => {
+  it('matches names case-insensitively, and a trailing * as a prefix only', () => {
+    const matches = matcher(['Bug', 'kind/*', 'A-*']);
+    assert.ok(matches('bug'));
+    assert.ok(matches('kind/feature'));
+    assert.ok(matches('KIND/'));
+    assert.ok(matches('a-docs'));
+    assert.ok(!matches('bugfix'), 'no * means an exact name');
+    assert.ok(!matches('sig/kind/x'), 'a prefix, not a substring');
+  });
+
+  it('treats any other wildcard character literally', () => {
+    const matches = matcher(['k*nd', 'area/?']);
+    assert.ok(matches('k*nd'));
+    assert.ok(!matches('kind'));
+    assert.ok(matches('area/?'));
+    assert.ok(!matches('area/x'));
+    assert.ok(matcher(['*'])('anything'), 'a lone * is the empty prefix');
+  });
+
+  it('matches nothing when empty', () => {
+    assert.ok(!matcher([])('bug'));
+  });
+});
+
+describe('plan with only-labels and prefixes', () => {
+  const repoLabels = [
+    { name: 'kind/bug', description: 'Broken' },
+    { name: 'kind/feature', description: 'New' },
+    { name: 'priority/critical-urgent', description: 'Now' },
+    { name: 'lgtm', description: 'Looks good' },
+    { name: 'kind/meta', description: null },
+  ];
+  const fresh = { ...subject, labels: [] };
+
+  it('asks only about the labels only-labels names', () => {
+    const result = plan(repoLabels, fresh, { only: ['kind/*'] });
+    assert.deepEqual(
+      result.questions.map(({ label }) => label),
+      ['kind/bug', 'kind/feature'],
+    );
+    assert.deepEqual(
+      result.skipped.map(({ label, status }) => [label, status]),
+      [
+        ['priority/critical-urgent', STATUS.notOnly],
+        ['lgtm', STATUS.notOnly],
+        ['kind/meta', STATUS.undescribed],
+      ],
+    );
+  });
+
+  it('excludes by prefix', () => {
+    const result = plan(repoLabels, fresh, { excludes: ['priority/*', 'LGTM'] });
+    assert.deepEqual(
+      result.questions.map(({ label }) => label),
+      ['kind/bug', 'kind/feature'],
+    );
+    assert.equal(result.skipped.filter(({ status }) => status === STATUS.excluded).length, 2);
+  });
+
+  it('still skips labels already present, even when only-labels names them', () => {
+    const result = plan(repoLabels, { ...subject, labels: ['kind/bug'] }, { only: ['kind/*'] });
+    assert.deepEqual(result.skipped[0], { label: 'kind/bug', probability: null, status: STATUS.present });
   });
 });
 

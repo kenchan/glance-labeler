@@ -24,8 +24,16 @@ inputs:
     description: A label is applied when its probability is at or above this value, between zero and one.
     required: false
     default: '0.8'
+  only-labels:
+    description: >-
+      Consider only these labels, separated by newlines or commas. A trailing `*` matches a prefix, as in `kind/*`.
+      Cannot be combined with `exclude-labels`.
+    required: false
+    default: ''
   exclude-labels:
-    description: Labels never to apply, separated by newlines or commas.
+    description: >-
+      Labels never to apply, separated by newlines or commas. A trailing `*` matches a prefix, as in `priority/*`.
+      Cannot be combined with `only-labels`.
     required: false
     default: ''
   dry-run:

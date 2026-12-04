@@ -6,6 +6,9 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function parseEndpoint(endpoint) {
   const url = new URL(endpoint);
+  if (url.username || url.password) {
+    throw new Error(`\`endpoint\` must not contain credentials; pass the key as \`api-key\`, got ${url.protocol}//${url.host}`);
+  }
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK.has(url.hostname))) {
     throw new Error(`\`endpoint\` must be an https URL, got ${url.protocol}//${url.host}`);
   }
@@ -65,7 +68,8 @@ export async function ask({ endpoint, apiKey, model, input, questions, fetch = g
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
-      if (attempt === MAX_ATTEMPTS) throw new Error(`Could not reach ${where}: ${error.message}`);
+      // The cause's code rather than the message: fetch quotes the full URL, query string included, in some messages.
+      if (attempt === MAX_ATTEMPTS) throw new Error(`Could not reach ${where}: ${error.cause?.code ?? error.name}`);
       await sleep(1000 * 2 ** (attempt - 1));
       continue;
     }
