@@ -38,7 +38,7 @@ inputs:
     required: false
     default: ''
   github-token:
-    description: Token used to read labels and add them. Needs `issues: write`, plus `pull-requests: write` for pull requests.
+    description: Token used to read labels and add them. Needs `issues: write`, plus `pull-requests: read` for pull requests.
     required: false
     default: ${{ github.token }}
 

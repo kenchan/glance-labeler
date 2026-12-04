@@ -42,7 +42,9 @@ export function plan(repoLabels, subject, excludes = []) {
 
 export function modelInput(subject) {
   const body =
-    subject.body.length > MAX_BODY_CHARS ? `${subject.body.slice(0, MAX_BODY_CHARS)}\n\n[truncated]` : subject.body;
+    subject.body.length > MAX_BODY_CHARS
+      ? `${subject.body.slice(0, MAX_BODY_CHARS).toWellFormed()}\n\n[truncated]`
+      : subject.body;
   return { kind: subject.kind, title: subject.title, body, ...(subject.files === undefined ? {} : { files: subject.files }) };
 }
 
@@ -57,17 +59,18 @@ export function fileList(files, total = files.length) {
 }
 
 export function decide(questions, probabilities, threshold) {
-  const applied = [];
-  const byLabel = {};
   const rows = questions.map(({ id, label }) => {
-    const probability = probabilities[id];
-    if (probability === undefined) return { label, probability: null, status: STATUS.noAnswer };
-    byLabel[label] = probability;
-    const passes = probability >= threshold;
-    if (passes) applied.push(label);
-    return { label, probability, status: passes ? STATUS.applied : STATUS.below };
+    const probability = Object.hasOwn(probabilities, id) ? probabilities[id] : null;
+    if (probability === null) return { label, probability, status: STATUS.noAnswer };
+    return { label, probability, status: probability >= threshold ? STATUS.applied : STATUS.below };
   });
-  return { applied, probabilities: byLabel, rows };
+  const answered = rows.filter((row) => row.probability !== null);
+  return {
+    applied: answered.filter((row) => row.status === STATUS.applied).map((row) => row.label),
+    // fromEntries rather than assignment, so a label named __proto__ is kept as an ordinary key.
+    probabilities: Object.fromEntries(answered.map((row) => [row.label, row.probability])),
+    rows,
+  };
 }
 
 export function summary({ subject, model, threshold, dryRun, applied, rows }) {
@@ -87,7 +90,7 @@ export function summary({ subject, model, threshold, dryRun, applied, rows }) {
     '| --- | --- | --- |',
     ...sorted.map(
       ({ label, probability, status }) =>
-        `| \`${cell(label)}\` | ${probability === null ? '—' : probability.toFixed(2)} | ${status} |`,
+        `| \`${cell(label)}\` | ${probability === null ? '—' : probability.toFixed(3)} | ${dryRun && status === STATUS.applied ? 'would apply' : status} |`,
     ),
     '',
   ].join('\n');

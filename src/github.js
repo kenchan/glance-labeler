@@ -10,6 +10,7 @@ export function github({ apiUrl = 'https://api.github.com', token, repository, f
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok) {
       const detail = (await response.text().catch(() => '')).trim().slice(0, 300);

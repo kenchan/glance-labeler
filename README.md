@@ -10,8 +10,9 @@ threshold.
 
 - **No configuration file.** The label descriptions you already keep on GitHub are the whole configuration.
   A label without a description is never applied.
-- **Only probabilities come back.** The model returns one number per label, never text. A hostile issue body can
-  at worst earn a wrong label: there is no comment to hijack, no command to run, no tool to call.
+- **No generated text.** The model answers each question with a probability, not with prose. The action reads
+  nothing else from the reply but the model's name, which it reduces to a safe character set. There is no comment
+  to hijack, no command to run, no tool to call.
 - **Only adds.** It never removes a label, comments, edits, or closes anything.
 - **No dependencies.** Plain JavaScript on the runner's Node 24. Nothing to install, nothing bundled.
 
@@ -23,7 +24,8 @@ Two decision APIs are supported, chosen by the endpoint's path:
 | [TypeSafe Jev](https://docs.typesafe.ai) | `https://api.typesafe.ai/v1/systemone` | `jev-1.13.0` |
 
 A path ending in `/decisions` speaks the OpenAI format; one ending in `/systemone` speaks Jev's. Any proxy or
-gateway that relays one of these APIs under the same path works by pointing `endpoint` at it.
+gateway that relays one of these APIs under the same path works by pointing `endpoint` at it. The endpoint must be
+`https`, and redirects are refused.
 
 ## Quick start
 
@@ -55,13 +57,15 @@ gateway that relays one of these APIs under the same path works by pointing `end
          - uses: kenchan/glance-labeler@<commit-sha> # v0
            with:
              api-key: ${{ secrets.OPENAI_API_KEY }}
+             dry-run: true # remove once the probabilities in the Job Summary look right
              exclude-labels: duplicate, invalid, wontfix # optional: GitHub's default labels that a maintainer decides
    ```
 
-   Pin the action to a full commit SHA, as with any third-party action.
+   No release or `v0` tag exists yet. Pin the action to a full commit SHA, as with any third-party action.
 
-The next issue gets every described label whose probability is `0.8` or higher. The run's **Job Summary** shows
-the probability of each label. Add `dry-run: true` to see those numbers without touching the issue.
+Start with `dry-run: true`: each new issue then gets a **Job Summary** with the probability of every label
+evaluated and what would be applied, and nothing is touched. Drop `dry-run` and it adds every described label whose
+probability is `0.8` or higher.
 
 To use Jev instead:
 
@@ -97,7 +101,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      pull-requests: write # only if you also pass pull request numbers
+      pull-requests: read # only needed for pull request numbers
     steps:
       - uses: kenchan/glance-labeler@<commit-sha> # v0
         with:
@@ -130,14 +134,15 @@ jobs:
           api-key: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-The `if:` matters: without it every label added by hand would trigger a run. Labels the action adds itself do
-not, because changes made with `GITHUB_TOKEN` never start a workflow. `needs-triage` stays on the issue; the
-action does not remove labels, and does not ask about labels already on the issue.
+The `if:` matters: without it every label added by hand would trigger a run. With the default `GITHUB_TOKEN`, the
+labels the action adds do not trigger workflows, so there is no loop. Pass a personal access token or an app token
+as `github-token` and they do. `needs-triage` stays on the issue; the action does not remove labels, and does not
+ask about labels already on the issue.
 
 ## Pull requests
 
-The same action on `pull_request_target`, which also works for pull requests from forks. Besides the title and
-body, the model sees the changed files read from the API, one `git diff --stat`-like line each:
+Besides the title and body, the model sees the changed files read from the API, one `git diff --stat`-like line
+each:
 
 ```text
 modified  README.md  +12 -3
@@ -157,16 +162,18 @@ jobs:
   label:
     runs-on: ubuntu-latest
     permissions:
-      issues: write
-      pull-requests: write
+      issues: write # labels live on the Issues API, even for a pull request
+      pull-requests: read # to read the changed-file list
     steps:
       - uses: kenchan/glance-labeler@<commit-sha> # v0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-`pull_request_target` runs with your secrets and a write token. That is safe here only because the action never
-checks out or runs pull request code. **Do not add a step that does.**
+Use `pull_request_target`, not `pull_request`: on `pull_request`, pull requests from forks and from Dependabot get
+no secrets, so `api-key` is empty and the run fails. `pull_request_target` runs with your secrets and a write token.
+That is safe here only because the action never checks out or runs pull request code. **Do not add a step that
+does.**
 
 ## Inputs
 
@@ -174,12 +181,12 @@ checks out or runs pull request code. **Do not add a step that does.**
 | --- | --- | --- |
 | `api-key` | *(required)* | API key for the endpoint. |
 | `model` | `gpt-6-luna` | Model to ask. |
-| `endpoint` | `https://api.openai.com/v1/decisions` | Full URL; its path picks the API format. |
+| `endpoint` | `https://api.openai.com/v1/decisions` | Full `https` URL; its path picks the API format. |
 | `threshold` | `0.8` | Apply a label at or above this probability. |
 | `exclude-labels` | *(none)* | Labels never to apply, newline- or comma-separated. |
-| `dry-run` | `false` | Write the summary and outputs, apply nothing. |
+| `dry-run` | `false` | `true` writes the summary and outputs, and applies nothing. |
 | `issue-number` | *(from the event)* | Issue or pull request to label, for `workflow_dispatch`. |
-| `github-token` | `${{ github.token }}` | Needs `issues: write`, plus `pull-requests: write` for pull requests. |
+| `github-token` | `${{ github.token }}` | Needs `issues: write`, plus `pull-requests: read` for pull requests. |
 
 Labels already on the issue, excluded labels and labels without a description are not sent to the model.
 Bodies longer than 6000 characters are truncated.
@@ -189,29 +196,42 @@ Bodies longer than 6000 characters are truncated.
 | Output | Description |
 | --- | --- |
 | `labels` | JSON array of the labels applied (or that would be, in a dry run). |
-| `probabilities` | JSON object of label to probability, for every label evaluated. |
-| `model` | The model that answered, as the API reported it. |
+| `probabilities` | JSON object of label to probability, for the labels evaluated that got an answer. |
+| `model` | The model that answered, as the API reported it, reduced to a safe character set. |
+
+The summary and outputs are written after the labels are added, so a failed write fails the job instead of being
+reported as applied.
 
 ## How a label is asked
 
 Each described label becomes one question, worded as in
-[jev-labeler-action](https://github.com/yamadashy/jev-labeler-action), whose accuracy was measured with it:
+[jev-labeler-action](https://github.com/yamadashy/jev-labeler-action):
 
 > A maintainer triaging this GitHub issue would put the label "bug" on it. The repository describes that label
 > as: "Something isn't working".
 
+Its accuracy was measured there for issues of one project, with Jev. It has not been measured with the OpenAI
+API, nor for pull requests here, which is one more reason to start with a dry run.
+
 All questions go in one request, alongside `{ kind, title, body }` (plus `files` for a pull request) as structured
-data. With the OpenAI API they
-are `predicate` questions; with Jev, `noul` questions. A refused or missing answer means the label is not applied.
+data. With the OpenAI API they are `predicate` questions; with Jev, `noul` questions. A refused, missing or
+out-of-range answer means the label is not applied. A reply from which no answer at all can be read fails the job.
 
 ## Security
 
-- The model's whole reply is one number per label. Nothing in an issue can become a comment, a command or a tool
-  call.
+> [!WARNING]
+> **Anyone who can open an issue or pull request can steer the model through its text.** A model-applied label is
+> never an authorization boundary. Put every label that gates automation in `exclude-labels`: `safe-to-test`,
+> `automerge`, `approved`, and any label that a bot or another workflow acts on.
+
+- The model's reply is read for probabilities and the model name only. Nothing in an issue can become a comment,
+  a command or a tool call.
 - The issue is read from the event payload (or the REST API) inside the action, never through a shell.
   `issue-number` must be a plain number.
-- Text from the issue and the API is never written to the log unescaped, so it cannot inject workflow commands.
-- Requests leave the runner for two places only: the GitHub API and `endpoint`.
+- Text from the issue and the APIs is never written to the log unescaped, so it cannot inject workflow commands.
+  Error messages show the endpoint without its query string or credentials.
+- Requests go to two places only: the GitHub API and `endpoint`. Redirects from `endpoint` are refused, so the
+  API key and the issue text cannot be forwarded to another host.
 
 ## Development
 

@@ -60,6 +60,12 @@ describe('modelInput', () => {
     });
   });
 
+  it('never leaves half a surrogate pair at the cut', () => {
+    const { body } = modelInput({ ...subject, body: `${'x'.repeat(MAX_BODY_CHARS - 1)}😀tail` });
+    assert.ok(body.isWellFormed());
+    assert.ok(body.endsWith('\n\n[truncated]'));
+  });
+
   it('truncates a long body', () => {
     const { body } = modelInput({ ...subject, body: 'x'.repeat(MAX_BODY_CHARS + 1) });
     assert.equal(body, `${'x'.repeat(MAX_BODY_CHARS)}\n\n[truncated]`);
@@ -96,6 +102,12 @@ describe('decide', () => {
     { id: 'l2', label: 'question' },
   ];
 
+  it('keeps the probabilities map free of prototype tricks', () => {
+    const result = decide([{ id: 'l0', label: '__proto__' }], { l0: 0.9 }, 0.5);
+    assert.deepEqual(Object.keys(result.probabilities), ['__proto__']);
+    assert.equal(JSON.stringify(result.probabilities), '{"__proto__":0.9}');
+  });
+
   it('applies labels at or above the threshold and marks missing answers', () => {
     const result = decide(questions, { l0: 0.8, l1: 0.79 }, 0.8);
     assert.deepEqual(result.applied, ['bug']);
@@ -131,8 +143,8 @@ describe('summary', () => {
         '',
         '| Label | Probability | Result |',
         '| --- | --- | --- |',
-        '| `bug` | 0.90 | applied |',
-        '| `docs` | 0.10 | below threshold |',
+        '| `bug` | 0.900 | applied |',
+        '| `docs` | 0.100 | below threshold |',
         '| `a\\|b` | — | no description |',
         '',
       ].join('\n'),
