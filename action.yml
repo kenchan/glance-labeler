@@ -1,5 +1,5 @@
 name: Glance Labeler
-description: Labels issues and pull requests at a glance. Asks a decision model one yes/no question per described label and gets back only probabilities.
+description: Labels issues and pull requests from label descriptions with a decision model that returns only probabilities.
 author: Kenichi Takahashi
 
 branding:
@@ -38,7 +38,7 @@ inputs:
     required: false
     default: ''
   github-token:
-    description: Token used to read labels and add them. Needs `issues: write`.
+    description: Token used to read labels and add them. Needs `issues: write`, plus `pull-requests: write` for pull requests.
     required: false
     default: ${{ github.token }}
 

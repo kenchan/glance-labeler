@@ -6,6 +6,7 @@ export function github({ apiUrl = 'https://api.github.com', token, repository, f
         accept: 'application/vnd.github+json',
         authorization: `Bearer ${token}`,
         'x-github-api-version': '2022-11-28',
+        'user-agent': 'glance-labeler',
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,

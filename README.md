@@ -35,6 +35,10 @@ gateway that relays one of these APIs under the same path works by pointing `end
 
 2. Give your labels descriptions. The description is the prompt: a precise one labels precisely.
 
+   Labels that record a decision rather than describe the text, such as `wontfix`, `duplicate` or `invalid`,
+   cannot be read off an issue. GitHub's defaults come with descriptions, so leave those out with
+   `exclude-labels` (or delete their descriptions).
+
 3. Add `.github/workflows/label.yml`:
 
    ```yaml
@@ -55,6 +59,10 @@ gateway that relays one of these APIs under the same path works by pointing `end
          - uses: kenchan/glance-labeler@<commit-sha> # v0
            with:
              api-key: ${{ secrets.OPENAI_API_KEY }}
+             exclude-labels: |
+               duplicate
+               invalid
+               wontfix
    ```
 
    Pin the action to a full commit SHA, as with any third-party action.
@@ -96,6 +104,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
+      pull-requests: write # only if you also pass pull request numbers
     steps:
       - uses: kenchan/glance-labeler@<commit-sha> # v0
         with:
@@ -149,7 +158,8 @@ jobs:
   label:
     runs-on: ubuntu-latest
     permissions:
-      issues: write # labels live on the Issues API, even for a pull request
+      issues: write
+      pull-requests: write
     steps:
       - uses: kenchan/glance-labeler@<commit-sha> # v0
         with:
@@ -170,7 +180,7 @@ checks out or runs pull request code. **Do not add a step that does.**
 | `exclude-labels` | *(none)* | Labels never to apply, newline- or comma-separated. |
 | `dry-run` | `false` | Write the summary and outputs, apply nothing. |
 | `issue-number` | *(from the event)* | Issue or pull request to label, for `workflow_dispatch`. |
-| `github-token` | `${{ github.token }}` | Needs `issues: write`. |
+| `github-token` | `${{ github.token }}` | Needs `issues: write`, plus `pull-requests: write` for pull requests. |
 
 Labels already on the issue, excluded labels and labels without a description are not sent to the model.
 Bodies longer than 6000 characters are truncated.

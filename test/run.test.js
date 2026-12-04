@@ -20,7 +20,6 @@ const labels = [
 
 const issue = { number: 12, title: 'Crash', body: 'It crashes on start.', labels: [{ name: 'needs-triage' }] };
 
-/** A fake of both GitHub and the decision API, recording every request. */
 function fakeFetch({ repoLabels = labels, answers, issueResponse = issue } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
@@ -219,6 +218,18 @@ describe('main', () => {
     assert.equal(logs.at(-1), '::error::The `schedule` event carries no issue or pull request. Set `issue-number` to choose one.');
   });
 
+  it('escapes an API error body that tries to start a workflow command', async () => {
+    const { env, logs, log } = await setup();
+    const { fetch: github } = fakeFetch();
+    const fetch = async (url, init) =>
+      url === DECISIONS ? new Response('bad\n::warning::pwned', { status: 400 }) : github(url, init);
+
+    await main({ env, fetch, log });
+
+    process.exitCode = 0;
+    assert.equal(logs.at(-1), `::error::${DECISIONS} returned 400: bad%0A::warning::pwned`);
+  });
+
   it('rejects an endpoint of unknown format before any request', async () => {
     const { env, logs, log } = await setup({ inputs: { endpoint: 'https://api.openai.com/v1' } });
     const { calls, fetch } = fakeFetch();
@@ -248,7 +259,7 @@ describe('the action entry point', () => {
     const server = createServer(async (req, res) => {
       let body = '';
       for await (const chunk of req) body += chunk;
-      requests.push({ method: req.method, url: req.url, body: body && JSON.parse(body) });
+      requests.push({ method: req.method, url: req.url, body: body && JSON.parse(body), agent: req.headers['user-agent'] });
       res.setHeader('content-type', 'application/json');
       if (req.url === '/v1/decisions') {
         return res.end(JSON.stringify({ model: 'gpt-6-luna', answers: [{ type: 'predicate', name: 'l0', probability: 0.9 }] }));
@@ -266,7 +277,8 @@ describe('the action entry point', () => {
       });
 
       assert.match(stdout, /^"bug": 0\.90 \(applied\)$/m);
-      assert.deepEqual(requests.at(-1), { method: 'POST', url: '/repos/o/r/issues/12/labels', body: { labels: ['bug'] } });
+      assert.deepEqual(requests.at(-1), { method: 'POST', url: '/repos/o/r/issues/12/labels', body: { labels: ['bug'] }, agent: 'glance-labeler' });
+      assert.ok(requests.every((request) => request.agent), 'GitHub rejects requests without a User-Agent');
       assert.match(await readFile(files.output, 'utf8'), /^labels=\["bug"\]$/m);
     } finally {
       server.close();
