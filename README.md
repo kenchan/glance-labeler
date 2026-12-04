@@ -205,7 +205,18 @@ On a public repository, GitHub blocks `pull_request_target` by default: the run 
 workflow with an [Actions policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution):
 under **Settings → Actions → Policies**, add an active policy that targets the workflow's path, for example
 `.github/workflows/label.yml`, and restricts events to `pull_request_target`. The event rule is an allowlist, so name
-every event that workflow is triggered by.
+every event that workflow is triggered by. The same policy through the API:
+
+```sh
+gh api -X POST repos/OWNER/REPO/actions/policies -H 'X-GitHub-Api-Version: 2026-03-10' --input - <<'EOF'
+{
+  "name": "Allow pull_request_target for labelling",
+  "enforcement": "active",
+  "conditions": { "workflow_path": { "include": [".github/workflows/label.yml"], "exclude": [] } },
+  "rules": [{ "type": "restrict_action_events", "parameters": { "allowed_events": ["pull_request_target"] } }]
+}
+EOF
+```
 
 ## Inputs
 
