@@ -14,7 +14,9 @@ export function github({ apiUrl = 'https://api.github.com', token, repository, f
     });
     if (!response.ok) {
       const detail = (await response.text().catch(() => '')).trim().slice(0, 300);
-      throw new Error(`GitHub ${method} ${path} returned ${response.status}${detail ? `: ${detail}` : ''}`);
+      throw Object.assign(new Error(`GitHub ${method} ${path} returned ${response.status}${detail ? `: ${detail}` : ''}`), {
+        status: response.status,
+      });
     }
     return response.json();
   };

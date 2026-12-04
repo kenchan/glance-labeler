@@ -358,9 +358,18 @@ describe('main', () => {
     assert.equal(await failing({ env, fetch, log }), 1);
     assert.equal(await readFile(files.summary, 'utf8'), '');
     assert.equal(await readFile(files.output, 'utf8'), '');
-    assert.match(logs.at(-1), /^::error::GitHub POST \/issues\/12\/labels returned 403/);
+    assert.match(logs.at(-1), /^::error::GitHub POST \/issues\/12\/labels returned 403.* Adding labels to an issue needs `issues: write`\.$/);
     assert.ok(logs.includes('"bug": 0.970 (would apply)'), 'the probabilities stay in the log');
     assert.ok(!logs.some((line) => line.includes('(applied)') || line.startsWith('Applied')));
+  });
+
+  it('names the permission a pull request needs when adding its labels is forbidden', async () => {
+    const pull = { number: 5, title: 'Fix typo', body: '', labels: [], head: { sha: 'abc' }, changed_files: 2 };
+    const { env, logs, log } = await setup({ event: { pull_request: pull }, eventName: 'pull_request' });
+    const { fetch } = fakeFetch({ addStatus: 403 });
+
+    assert.equal(await failing({ env, fetch, log }), 1);
+    assert.match(logs.at(-1), /returned 403.* Adding labels to a pull request needs `pull-requests: write`\.$/);
   });
 
   it('fails when the decision API answers in a shape it cannot read', async () => {

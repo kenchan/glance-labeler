@@ -34,6 +34,13 @@ export function toSubject(item) {
   };
 }
 
+// Named here because GitHub's 403 says only "Resource not accessible by integration", and a pull request needs
+// `pull-requests: write` even though its labels are added through the Issues API.
+const PERMISSION = {
+  issue: 'Adding labels to an issue needs `issues: write`.',
+  pull_request: 'Adding labels to a pull request needs `pull-requests: write`.',
+};
+
 // Escaped as the runner expects, because a line of untrusted text could otherwise be read as a workflow command.
 export const escapeCommand = (text) => String(text).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 
@@ -85,7 +92,7 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
   let writeError;
   if (!dryRun && decision.applied.length) {
     await gh.addLabels(subject.number, decision.applied).catch((error) => {
-      writeError = error;
+      writeError = error.status === 403 ? new Error(`${error.message} ${PERMISSION[subject.kind]}`) : error;
     });
   }
   // JSON-quoted so that a label name can never start a line with `::`. Logged after the write, still on failure, so

@@ -58,7 +58,7 @@ gateway that relays one of these APIs under the same path works by pointing `end
            with:
              api-key: ${{ secrets.OPENAI_API_KEY }}
              dry-run: true # remove once the probabilities in the Job Summary look right
-             exclude-labels: duplicate, invalid, wontfix # optional: GitHub's default labels that a maintainer decides
+             exclude-labels: duplicate, invalid, wontfix # GitHub's default labels, which a maintainer decides
    ```
 
    No release or `v0` tag exists yet. Pin the action to a full commit SHA, as with any third-party action.
@@ -74,6 +74,7 @@ To use Jev instead, point `endpoint` at it; `model` then defaults to `jev-1.13.0
   with:
     api-key: ${{ secrets.TYPESAFE_API_KEY }}
     endpoint: https://api.typesafe.ai/v1/systemone
+    exclude-labels: duplicate, invalid, wontfix
 ```
 
 Through a gateway, use its endpoint and its name for the model. For example, Lolipop! AI Gateway relays Jev:
@@ -84,6 +85,7 @@ Through a gateway, use its endpoint and its name for the model. For example, Lol
     api-key: ${{ secrets.GATEWAY_API_KEY }}
     endpoint: https://ai-gateway.lolipop.jp/v1/systemone
     model: typesafe/jev-latest
+    exclude-labels: duplicate, invalid, wontfix
 ```
 
 An alias such as `jev-latest` follows new versions, so the probabilities, and the threshold that suits them, can
@@ -113,12 +115,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      pull-requests: read # only needed for pull request numbers
+      pull-requests: write # only needed for pull request numbers
     steps:
       - uses: kenchan/glance-labeler@<commit-sha> # v0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           issue-number: ${{ inputs.issue }}
+          exclude-labels: duplicate, invalid, wontfix
 ```
 
 ### When a label is added
@@ -144,12 +147,13 @@ jobs:
       - uses: kenchan/glance-labeler@<commit-sha> # v0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
+          exclude-labels: duplicate, invalid, wontfix
 ```
 
 The `if:` matters: without it every label added by hand would trigger a run. With the default `GITHUB_TOKEN`, the
 labels the action adds do not trigger workflows, so there is no loop. Pass a personal access token or an app token
 as `github-token` and they do. `needs-triage` stays on the issue; the action does not remove labels, and does not
-ask about labels already on the issue.
+ask about labels already on the issue. A label that a person removed is asked about again, and may be added back.
 
 Pick one entry point. An issue opened with `needs-triage` already on it, as an issue template can do, fires both
 `opened` and `labeled`, so a repository with both workflows asks about it twice.
@@ -166,29 +170,40 @@ added  src/new.js  +40 -0
 
 At most 100 files are listed, followed by `and N more files` when there are more. Diff contents are never sent.
 
+For pull requests from branches of the repository itself, use `pull_request`:
+
 ```yaml
 on:
-  pull_request_target:
+  pull_request:
     types: [opened]
 
 permissions: {}
 
 jobs:
   label:
+    # Forks and Dependabot get no secrets on pull_request, so api-key would be empty.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
-      issues: write # labels live on the Issues API, even for a pull request
-      pull-requests: read # to read the changed-file list
+      pull-requests: write # to read the changed files and add labels
     steps:
       - uses: kenchan/glance-labeler@<commit-sha> # v0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
+          exclude-labels: duplicate, invalid, wontfix
 ```
 
-Use `pull_request_target`, not `pull_request`: on `pull_request`, pull requests from forks and from Dependabot get
-no secrets, so `api-key` is empty and the run fails. `pull_request_target` runs with your secrets and a write token.
-That is safe here only because the action never checks out or runs pull request code. **Do not add a step that
-does.**
+A pull request's labels are added through the Issues API, yet `issues: write` alone is refused for a pull request;
+it takes `pull-requests: write`.
+
+To label pull requests from forks too, trigger on `pull_request_target` instead, with the same job and no `if:`. It
+runs with your secrets and a write token, whoever opened the pull request. That is safe here only because the action
+never checks out or runs pull request code. **Do not add a step that does.**
+
+On a public repository, GitHub blocks `pull_request_target` by default: the run ends in `startup_failure`, with
+"GitHub restricts `pull_request_target` on public repositories by default" on the run page. Allow the event with an
+[Actions policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
+for the repository.
 
 ## Inputs
 
@@ -202,7 +217,7 @@ does.**
 | `exclude-labels` | *(none)* | Labels never to apply, newline- or comma-separated. |
 | `dry-run` | `false` | `true` writes the summary and outputs, and applies nothing. |
 | `issue-number` | *(from the event)* | Issue or pull request to label, for `workflow_dispatch`. |
-| `github-token` | `${{ github.token }}` | Needs `issues: write`, plus `pull-requests: read` for pull requests. |
+| `github-token` | `${{ github.token }}` | Needs `issues: write` for an issue, `pull-requests: write` for a pull request. |
 
 In both lists a trailing `*` matches a prefix (`kind/*`, `A-*`); no other character is a wildcard. The two lists
 cannot be used together.
