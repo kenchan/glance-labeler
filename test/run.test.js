@@ -359,6 +359,8 @@ describe('main', () => {
     assert.equal(await readFile(files.summary, 'utf8'), '');
     assert.equal(await readFile(files.output, 'utf8'), '');
     assert.match(logs.at(-1), /^::error::GitHub POST \/issues\/12\/labels returned 403/);
+    assert.ok(logs.includes('"bug": 0.970 (would apply)'), 'the probabilities stay in the log');
+    assert.ok(!logs.some((line) => line.includes('(applied)') || line.startsWith('Applied')));
   });
 
   it('fails when the decision API answers in a shape it cannot read', async () => {

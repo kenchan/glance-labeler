@@ -81,13 +81,20 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
   const answeredBy = cleanModel(answer.model);
   const decision = decide(questions, answer.probabilities, threshold);
 
-  // JSON-quoted so that a label name can never start a line with `::`.
-  for (const row of decision.rows) {
-    log(`${JSON.stringify(row.label)}: ${row.probability === null ? '-' : row.probability.toFixed(3)} (${shownStatus(row.status, dryRun)})`);
-  }
-
   // Labels first: the summary and outputs must not claim labels that a failed write never applied.
-  if (!dryRun && decision.applied.length) await gh.addLabels(subject.number, decision.applied);
+  let writeError;
+  if (!dryRun && decision.applied.length) {
+    await gh.addLabels(subject.number, decision.applied).catch((error) => {
+      writeError = error;
+    });
+  }
+  // JSON-quoted so that a label name can never start a line with `::`. Logged after the write, still on failure, so
+  // the probabilities stay in the log without claiming labels that were not added.
+  for (const row of decision.rows) {
+    const status = shownStatus(row.status, dryRun || writeError !== undefined);
+    log(`${JSON.stringify(row.label)}: ${row.probability === null ? '-' : row.probability.toFixed(3)} (${status})`);
+  }
+  if (writeError) throw writeError;
   log(`${dryRun ? 'Dry run, would apply' : 'Applied'}: ${JSON.stringify(decision.applied)}`);
 
   if (env.GITHUB_STEP_SUMMARY) {
