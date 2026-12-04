@@ -32,8 +32,15 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version-file: .tool-versions
-      # The runner reads action.yml with a real YAML parser, and the tests' regexes do not; Ruby's Psych is
-      # preinstalled on the runner image, so this needs no dependency.
+      - run: node --test
+
+  # The runner reads action.yml with a real YAML parser, and the tests' regexes do not. ubuntu-latest rather than
+  # ubuntu-slim: Ruby, whose Psych needs no install, is only on the full image.
+  yaml:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Parse action.yml as YAML
         run: ruby -ryaml -e 'ARGV.each { |file| YAML.load_file(file) }' action.yml .github/workflows/*.yml
-      - run: node --test
