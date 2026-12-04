@@ -55,6 +55,14 @@ export const cleanModel = (model) =>
     .replace(/[^\w.:/@+-]/g, '')
     .slice(0, 100);
 
+// The cause rather than the error's own message, and with the URL scrubbed: fetch quotes the full URL, query string
+// included, in some messages.
+const reason = (error, endpoint, where) =>
+  String(error.cause?.code ?? error.cause?.message ?? error.name)
+    .split(endpoint)
+    .join(where)
+    .replace(/\?\S*/g, '');
+
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function ask({ endpoint, apiKey, model, input, questions, fetch = globalThis.fetch, sleep = defaultSleep }) {
@@ -74,8 +82,7 @@ export async function ask({ endpoint, apiKey, model, input, questions, fetch = g
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
-      // The cause's code rather than the message: fetch quotes the full URL, query string included, in some messages.
-      if (attempt === MAX_ATTEMPTS) throw new Error(`Could not reach ${where}: ${error.cause?.code ?? error.name}`);
+      if (attempt === MAX_ATTEMPTS) throw new Error(`Could not reach ${where}: ${reason(error, endpoint, where)}`);
       await sleep(1000 * 2 ** (attempt - 1));
       continue;
     }

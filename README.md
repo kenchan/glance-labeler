@@ -151,6 +151,9 @@ labels the action adds do not trigger workflows, so there is no loop. Pass a per
 as `github-token` and they do. `needs-triage` stays on the issue; the action does not remove labels, and does not
 ask about labels already on the issue.
 
+Pick one entry point. An issue opened with `needs-triage` already on it, as an issue template can do, fires both
+`opened` and `labeled`, so a repository with both workflows asks about it twice.
+
 ## Pull requests
 
 Besides the title and body, the model sees the changed files read from the API, one `git diff --stat`-like line

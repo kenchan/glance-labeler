@@ -197,13 +197,32 @@ describe('ask on errors', () => {
     );
   });
 
-  it('keeps a key in the query out of a real fetch failure', async () => {
-    const closed = 'http://127.0.0.1:9/v1/decisions?key=secret';
-    await assert.rejects(ask({ endpoint: closed, apiKey: 'k', model: 'm', input, questions, sleep: noSleep }), (error) => {
-      assert.match(error.message, /^Could not reach http:\/\/127\.0\.0\.1:9\/v1\/decisions: /);
-      assert.ok(!error.message.includes('secret'));
-      return true;
-    });
+  it('keeps a key in the query out of real fetch failures, and still says why', async () => {
+    const { createServer } = await import('node:net');
+    const server = createServer().listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const { port } = server.address();
+    await new Promise((resolve) => server.close(resolve));
+
+    for (const [endpoint, why] of [
+      [`http://127.0.0.1:${port}/v1/decisions?key=secret`, 'ECONNREFUSED'],
+      // Port 9 is one fetch refuses outright; its cause has a message and no code.
+      ['http://127.0.0.1:9/v1/decisions?key=secret', 'bad port'],
+    ]) {
+      await assert.rejects(ask({ endpoint, apiKey: 'k', model: 'm', input, questions, sleep: noSleep }), (error) => {
+        assert.equal(error.message, `Could not reach ${endpoint.split('?')[0]}: ${why}`);
+        return true;
+      });
+    }
+  });
+
+  it('scrubs the URL from a cause message that quotes it', async () => {
+    const quoting = () => new TypeError('fetch failed', { cause: new Error(`refused ${endpoint}?key=secret now`) });
+    const { fetch } = recorder(quoting(), quoting(), quoting());
+    await assert.rejects(
+      ask({ endpoint: `${endpoint}?key=secret`, apiKey: 'k', model: 'm', input, questions, fetch, sleep: noSleep }),
+      (error) => !error.message.includes('secret') && error.message.endsWith(`refused ${endpoint} now`),
+    );
   });
 
   it('gives up after three attempts', async () => {
