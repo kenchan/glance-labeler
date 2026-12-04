@@ -35,9 +35,6 @@ gateway that relays one of these APIs under the same path works by pointing `end
 
 2. Give your labels descriptions. The description is the prompt: a precise one labels precisely.
 
-   `duplicate`, `invalid` and `wontfix` record a maintainer's decision rather than anything the text says, so
-   they are excluded by default. Labels such as `question` or `good first issue` are judged like any other.
-
 3. Add `.github/workflows/label.yml`:
 
    ```yaml
@@ -58,6 +55,7 @@ gateway that relays one of these APIs under the same path works by pointing `end
          - uses: kenchan/glance-labeler@<commit-sha> # v0
            with:
              api-key: ${{ secrets.OPENAI_API_KEY }}
+             exclude-labels: duplicate, invalid, wontfix # optional: GitHub's default labels that a maintainer decides
    ```
 
    Pin the action to a full commit SHA, as with any third-party action.
@@ -178,7 +176,7 @@ checks out or runs pull request code. **Do not add a step that does.**
 | `model` | `gpt-6-luna` | Model to ask. |
 | `endpoint` | `https://api.openai.com/v1/decisions` | Full URL; its path picks the API format. |
 | `threshold` | `0.8` | Apply a label at or above this probability. |
-| `exclude-labels` | `duplicate, invalid, wontfix` | Labels never to apply, newline- or comma-separated. `''` excludes nothing. |
+| `exclude-labels` | *(none)* | Labels never to apply, newline- or comma-separated. |
 | `dry-run` | `false` | Write the summary and outputs, apply nothing. |
 | `issue-number` | *(from the event)* | Issue or pull request to label, for `workflow_dispatch`. |
 | `github-token` | `${{ github.token }}` | Needs `issues: write`, plus `pull-requests: write` for pull requests. |

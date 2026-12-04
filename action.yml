@@ -25,11 +25,9 @@ inputs:
     required: false
     default: '0.8'
   exclude-labels:
-    description: >-
-      Labels never to apply, separated by newlines or commas. The default leaves out labels that record a
-      maintainer's decision rather than anything the text says. Set it to an empty string to exclude nothing.
+    description: Labels never to apply, separated by newlines or commas.
     required: false
-    default: duplicate, invalid, wontfix
+    default: ''
   dry-run:
     description: Evaluate and write the job summary, but apply nothing.
     required: false
