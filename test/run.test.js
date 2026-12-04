@@ -148,7 +148,7 @@ describe('run', () => {
   });
 
   it('applies nothing in a dry run but still reports', async () => {
-    const { env, files, log } = await setup({ inputs: { 'dry-run': 'true' } });
+    const { env, files, logs, log } = await setup({ inputs: { 'dry-run': 'true' } });
     const { calls, fetch } = fakeFetch();
 
     await run({ env, fetch, log });
@@ -156,6 +156,8 @@ describe('run', () => {
     assert.deepEqual(posts(calls), []);
     assert.match(await readFile(files.output, 'utf8'), /^labels=\["bug"\]$/m);
     const text = await readFile(files.summary, 'utf8');
+    assert.ok(logs.includes('"bug": 0.970 (would apply)'), 'the log agrees with the summary');
+    assert.ok(!logs.some((line) => line.includes('(applied)')));
     assert.match(text, /Would apply: `bug`/);
     assert.match(text, /\| `bug` \| 0\.970 \| would apply \|/);
   });

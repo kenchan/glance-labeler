@@ -13,6 +13,8 @@ export const STATUS = {
   undescribed: 'no description',
 };
 
+export const shownStatus = (status, dryRun) => (dryRun && status === STATUS.applied ? 'would apply' : status);
+
 // jev-labeler-action's wording, not reworded: its accuracy was measured with exactly this sentence.
 export function instructions(kind, label, description) {
   return (
@@ -104,7 +106,7 @@ export function summary({ subject, model, threshold, dryRun, applied, rows }) {
     '| --- | --- | --- |',
     ...sorted.map(
       ({ label, probability, status }) =>
-        `| \`${cell(label)}\` | ${probability === null ? '—' : probability.toFixed(3)} | ${dryRun && status === STATUS.applied ? 'would apply' : status} |`,
+        `| \`${cell(label)}\` | ${probability === null ? '—' : probability.toFixed(3)} | ${shownStatus(status, dryRun)} |`,
     ),
     '',
   ].join('\n');

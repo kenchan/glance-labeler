@@ -1,7 +1,7 @@
 import { appendFile, readFile } from 'node:fs/promises';
 import { ask, cleanModel, DEFAULT_MODEL, parseEndpoint } from './decision.js';
 import { github } from './github.js';
-import { decide, fileList, modelInput, plan, summary } from './labeler.js';
+import { decide, fileList, modelInput, plan, shownStatus, summary } from './labeler.js';
 
 export function parseThreshold(raw) {
   const value = raw === '' ? Number.NaN : Number(raw);
@@ -83,7 +83,7 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
 
   // JSON-quoted so that a label name can never start a line with `::`.
   for (const row of decision.rows) {
-    log(`${JSON.stringify(row.label)}: ${row.probability === null ? '-' : row.probability.toFixed(3)} (${row.status})`);
+    log(`${JSON.stringify(row.label)}: ${row.probability === null ? '-' : row.probability.toFixed(3)} (${shownStatus(row.status, dryRun)})`);
   }
 
   // Labels first: the summary and outputs must not claim labels that a failed write never applied.
