@@ -40,7 +40,7 @@ jobs:
 ```
 
 With a [lockfile](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles)
-(`gh actions-lock`), the tag is locked to a commit. There is no `v0` tag yet; until the first release, use `@main`.
+(`gh actions-lock`), the tag is locked to a commit.
 
 ## Pull requests
 
