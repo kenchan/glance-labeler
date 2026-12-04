@@ -243,21 +243,56 @@ describe('run', () => {
     assert.match(await readFile(files.summary, 'utf8'), /\| `meta` \| — \| no description \|/);
   });
 
-  it('speaks the Jev format when the endpoint is Jev', async () => {
-    const { env, log } = await setup({ inputs: { endpoint: 'https://api.typesafe.ai/v1/systemone', model: 'jev-1.13.0' } });
+  function jevFetch(host) {
     const calls = [];
     const fetch = async (url, init = {}) => {
       calls.push({ url, body: init.body && JSON.parse(init.body) });
-      if (url.startsWith('https://api.typesafe.ai')) {
+      if (url.startsWith(host)) {
         return new Response(JSON.stringify({ model: 'jev-1.13.0', answers: { l1: { type: 'noul', noul: 0.85 } } }));
       }
       return fakeFetch().fetch(url, init);
     };
+    return { calls, fetch, sent: () => calls.find((call) => call.url.startsWith(host)).body };
+  }
+
+  it('asks gpt-6-luna when model is omitted and the endpoint is the Decisions API', async () => {
+    const { env, log } = await setup();
+    assert.equal(env.INPUT_MODEL, '', 'action.yml leaves model empty');
+    const { calls, fetch } = fakeFetch();
+
+    await run({ env, fetch, log });
+
+    assert.equal(calls.find((call) => call.url === DECISIONS).body.model, 'gpt-6-luna');
+  });
+
+  it('speaks the Jev format, and asks the pinned Jev version, when the endpoint is Jev', async () => {
+    const { env, log } = await setup({ inputs: { endpoint: 'https://api.typesafe.ai/v1/systemone' } });
+    const { fetch, sent } = jevFetch('https://api.typesafe.ai');
 
     const result = await run({ env, fetch, log });
 
-    assert.equal(calls.find((call) => call.url.includes('typesafe')).body.model, 'jev-1.13.0');
+    assert.equal(sent().model, 'jev-1.13.0');
+    assert.ok(sent().questions.l0.type === 'noul');
     assert.deepEqual(result.applied, ['docs']);
+  });
+
+  it('sends the model given, as through a gateway that relays Jev', async () => {
+    const endpoint = 'https://ai-gateway.example.com/v1/systemone';
+    const { env, log } = await setup({ inputs: { endpoint, model: 'typesafe/jev-latest' } });
+    const { fetch, sent } = jevFetch(endpoint);
+
+    await run({ env, fetch, log });
+
+    assert.equal(sent().model, 'typesafe/jev-latest');
+  });
+
+  it('names the default model in the summary when no label is asked about', async () => {
+    const { env, files, log } = await setup({ inputs: { endpoint: 'https://api.typesafe.ai/v1/systemone' } });
+    const { fetch } = fakeFetch({ repoLabels: [] });
+
+    await run({ env, fetch, log });
+
+    assert.match(await readFile(files.output, 'utf8'), /^model=jev-1\.13\.0$/m);
   });
 
   it('keeps labels named like Object.prototype members as ordinary keys', async () => {

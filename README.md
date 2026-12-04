@@ -18,7 +18,7 @@ threshold.
 
 Two decision APIs are supported, chosen by the endpoint's path:
 
-| API | `endpoint` | `model` |
+| API | `endpoint` | `model` (when omitted) |
 | --- | --- | --- |
 | [OpenAI Decisions](https://developers.openai.com/api/reference/resources/decisions/methods/create) (default) | `https://api.openai.com/v1/decisions` | `gpt-6-luna` |
 | [TypeSafe Jev](https://docs.typesafe.ai) | `https://api.typesafe.ai/v1/systemone` | `jev-1.13.0` |
@@ -67,15 +67,27 @@ Start with `dry-run: true`: each new issue then gets a **Job Summary** with the 
 evaluated and what would be applied, and nothing is touched. Drop `dry-run` and it adds every described label whose
 probability is `0.8` or higher.
 
-To use Jev instead:
+To use Jev instead, point `endpoint` at it; `model` then defaults to `jev-1.13.0`:
 
 ```yaml
 - uses: kenchan/glance-labeler@<commit-sha> # v0
   with:
     api-key: ${{ secrets.TYPESAFE_API_KEY }}
     endpoint: https://api.typesafe.ai/v1/systemone
-    model: jev-1.13.0
 ```
+
+Through a gateway, use its endpoint and its name for the model. For example, Lolipop! AI Gateway relays Jev:
+
+```yaml
+- uses: kenchan/glance-labeler@<commit-sha> # v0
+  with:
+    api-key: ${{ secrets.GATEWAY_API_KEY }}
+    endpoint: https://ai-gateway.lolipop.jp/v1/systemone
+    model: typesafe/jev-latest
+```
+
+An alias such as `jev-latest` follows new versions, so the probabilities, and the threshold that suits them, can
+shift when it moves. Prefer a versioned name when the gateway offers one.
 
 ## Triage an existing issue
 
@@ -180,7 +192,7 @@ does.**
 | Input | Default | Description |
 | --- | --- | --- |
 | `api-key` | *(required)* | API key for the endpoint. |
-| `model` | `gpt-6-luna` | Model to ask. |
+| `model` | *(from `endpoint`)* | Model to ask. `gpt-6-luna` for `/decisions`, `jev-1.13.0` for `/systemone`. |
 | `endpoint` | `https://api.openai.com/v1/decisions` | Full `https` URL; its path picks the API format. |
 | `threshold` | `0.8` | Apply a label at or above this probability. |
 | `only-labels` | *(all labels)* | Consider only these labels, newline- or comma-separated. |

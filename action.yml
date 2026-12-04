@@ -11,9 +11,11 @@ inputs:
     description: API key for the decision model endpoint. Pass it from a repository secret.
     required: true
   model:
-    description: Model to ask. Use `jev-1.13.0` (or another Jev version) with the TypeSafe endpoint.
+    description: >-
+      Model to ask. When omitted, it follows from `endpoint`: `gpt-6-luna` for `/decisions`, `jev-1.13.0` for
+      `/systemone`.
     required: false
-    default: gpt-6-luna
+    default: ''
   endpoint:
     description: >-
       Full URL to POST to. A path ending in `/decisions` speaks the OpenAI Decisions API, one ending in

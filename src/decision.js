@@ -4,6 +4,12 @@ const TIMEOUT_MS = 30_000;
 const MAX_RETRY_AFTER_MS = 60_000;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+export const DEFAULT_MODEL = {
+  openai: 'gpt-6-luna',
+  // A version rather than jev-latest, so a threshold tuned against one version does not shift when the alias moves.
+  jev: 'jev-1.13.0',
+};
+
 export function parseEndpoint(endpoint) {
   const url = new URL(endpoint);
   if (url.username || url.password) {

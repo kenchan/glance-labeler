@@ -1,5 +1,5 @@
 import { appendFile, readFile } from 'node:fs/promises';
-import { ask, cleanModel, parseEndpoint } from './decision.js';
+import { ask, cleanModel, DEFAULT_MODEL, parseEndpoint } from './decision.js';
 import { github } from './github.js';
 import { decide, fileList, modelInput, plan, summary } from './labeler.js';
 
@@ -44,10 +44,8 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
   if (!apiKey) throw new Error('`api-key` is empty. Pass it from a secret; forks and Dependabot get no secrets.');
   log(`::add-mask::${escapeCommand(apiKey)}`);
 
-  const model = input('model');
-  if (!model) throw new Error('`model` is empty.');
   const endpoint = input('endpoint');
-  parseEndpoint(endpoint);
+  const model = input('model') || DEFAULT_MODEL[parseEndpoint(endpoint).api];
   const threshold = parseThreshold(input('threshold'));
   const only = parseList(input('only-labels'));
   const excludes = parseList(input('exclude-labels'));
