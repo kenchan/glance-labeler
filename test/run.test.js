@@ -71,7 +71,9 @@ async function setup({ event = { issue }, eventName = 'issues', inputs = {} } = 
     GITHUB_STEP_SUMMARY: files.summary,
     GITHUB_OUTPUT: files.output,
   };
-  for (const [name, value] of Object.entries({ ...defaults, 'api-key': 'sk-test', 'github-token': 'ghs-test', ...inputs })) {
+  // Most tests fake the OpenAI format, so they name its endpoint; the default endpoint has a test of its own.
+  const given = { ...defaults, endpoint: DECISIONS, 'api-key': 'sk-test', 'github-token': 'ghs-test', ...inputs };
+  for (const [name, value] of Object.entries(given)) {
     env[`INPUT_${name.toUpperCase()}`] = value;
   }
   const logs = [];
@@ -267,8 +269,10 @@ describe('run', () => {
     assert.equal(calls.find((call) => call.url === DECISIONS).body.model, 'gpt-6-luna');
   });
 
-  it('speaks the Jev format, and asks the pinned Jev version, when the endpoint is Jev', async () => {
-    const { env, log } = await setup({ inputs: { endpoint: 'https://api.typesafe.ai/v1/systemone' } });
+  it('speaks the Jev format to Jev, and asks the pinned Jev version, when endpoint and model are omitted', async () => {
+    assert.equal(defaults.endpoint, 'https://api.typesafe.ai/v1/systemone');
+    const { env, log } = await setup({ inputs: { endpoint: defaults.endpoint } });
+    assert.equal(env.INPUT_MODEL, '', 'action.yml leaves model empty');
     const { fetch, sent } = jevFetch('https://api.typesafe.ai');
 
     const result = await run({ env, fetch, log });

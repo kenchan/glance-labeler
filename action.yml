@@ -14,8 +14,8 @@ inputs:
     required: true
   model:
     description: >-
-      Model to ask. When omitted, it follows from `endpoint`: `gpt-6-luna` for `/decisions`, `jev-1.13.0` for
-      `/systemone`.
+      Model to ask. When omitted, it follows from `endpoint`: `jev-1.13.0` for `/systemone`, `gpt-6-luna` for
+      `/decisions`.
     required: false
     default: ''
   endpoint:
@@ -23,7 +23,7 @@ inputs:
       Full URL to POST to. A path ending in `/decisions` speaks the OpenAI Decisions API, one ending in
       `/systemone` speaks TypeSafe's Jev API. Point it at a gateway that keeps the same path to go through one.
     required: false
-    default: https://api.openai.com/v1/decisions
+    default: https://api.typesafe.ai/v1/systemone
   threshold:
     description: >-
       A label is applied when its probability is at or above this value, between zero and one.
