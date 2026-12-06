@@ -113,12 +113,27 @@ describe('plan with only-labels and prefixes', () => {
 });
 
 describe('modelInput', () => {
-  it('keeps title and body apart', () => {
-    assert.deepEqual(modelInput(subject), { kind: 'issue', title: 'Crash', body: 'It crashes.' });
+  const repository = { name: 'o/r', description: 'A command-line tool' };
+
+  it('keeps title and body apart, after the repository they belong to', () => {
+    assert.deepEqual(modelInput(subject, repository), {
+      repository: { name: 'o/r', description: 'A command-line tool' },
+      kind: 'issue',
+      title: 'Crash',
+      body: 'It crashes.',
+    });
+  });
+
+  it('trims the repository description and leaves it out when there is none', () => {
+    assert.deepEqual(modelInput(subject, { name: 'o/r', description: '  A tool \n' }).repository, { name: 'o/r', description: 'A tool' });
+    for (const description of [null, undefined, '', '   ']) {
+      assert.deepEqual(modelInput(subject, { name: 'o/r', description }).repository, { name: 'o/r' });
+    }
   });
 
   it('adds the file list for a pull request', () => {
-    assert.deepEqual(modelInput({ ...subject, kind: 'pull_request', files: 'added  a.js  +1 -0' }), {
+    assert.deepEqual(modelInput({ ...subject, kind: 'pull_request', files: 'added  a.js  +1 -0' }, repository), {
+      repository: { name: 'o/r', description: 'A command-line tool' },
       kind: 'pull_request',
       title: 'Crash',
       body: 'It crashes.',
@@ -127,13 +142,13 @@ describe('modelInput', () => {
   });
 
   it('never leaves half a surrogate pair at the cut', () => {
-    const { body } = modelInput({ ...subject, body: `${'x'.repeat(MAX_BODY_CHARS - 1)}😀tail` });
+    const { body } = modelInput({ ...subject, body: `${'x'.repeat(MAX_BODY_CHARS - 1)}😀tail` }, repository);
     assert.ok(body.isWellFormed());
     assert.ok(body.endsWith('\n\n[truncated]'));
   });
 
   it('truncates a long body', () => {
-    const { body } = modelInput({ ...subject, body: 'x'.repeat(MAX_BODY_CHARS + 1) });
+    const { body } = modelInput({ ...subject, body: 'x'.repeat(MAX_BODY_CHARS + 1) }, repository);
     assert.equal(body, `${'x'.repeat(MAX_BODY_CHARS)}\n\n[truncated]`);
   });
 });

@@ -30,6 +30,7 @@ export function github({ apiUrl = 'https://api.github.com', token, repository, f
         if (batch.length < 100) return labels;
       }
     },
+    repository: () => request('GET', ''),
     issue: (number) => request('GET', `/issues/${number}`),
     pull: (number) => request('GET', `/pulls/${number}`),
     // One page only: the total comes from the pull request's changed_files, so paging further would add nothing sent.

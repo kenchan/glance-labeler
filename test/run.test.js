@@ -30,7 +30,9 @@ const twoAnswers = [
   { type: 'predicate', name: 'l1', probability: 0.1 },
 ];
 
-function fakeFetch({ repoLabels = labels, answers = twoAnswers, model = 'gpt-6-luna', issueResponse = issue, pullResponse, files = prFiles, addStatus = 200 } = {}) {
+const repo = { full_name: 'o/r', description: 'Labels issues from label descriptions' };
+
+function fakeFetch({ repoResponse = repo, repoLabels = labels, answers = twoAnswers, model = 'gpt-6-luna', issueResponse = issue, pullResponse, files = prFiles, addStatus = 200 } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
     const method = init.method ?? 'GET';
@@ -38,6 +40,7 @@ function fakeFetch({ repoLabels = labels, answers = twoAnswers, model = 'gpt-6-l
     const reply = (body) => new Response(JSON.stringify(body), { status: 200 });
     if (url === DECISIONS) return reply({ model, answers });
     const page = Number(new URL(url).searchParams.get('page') ?? 1);
+    if (url === `${API}/repos/o/r`) return reply(repoResponse);
     if (url.startsWith(`${API}/repos/o/r/labels`)) return reply(repoLabels.slice((page - 1) * 100, page * 100));
     if (url === `${API}/repos/o/r/issues/${issueResponse.number}` && method === 'GET') return reply(issueResponse);
     if (pullResponse && url === `${API}/repos/o/r/pulls/${pullResponse.number}`) return reply(pullResponse);
@@ -124,7 +127,12 @@ describe('run', () => {
     const decision = calls.find((call) => call.url === DECISIONS);
     assert.equal(calls.some((call) => call.url.includes('/pulls/')), false, 'an issue has no file list');
     assert.equal(decision.headers.authorization, 'Bearer sk-test');
-    assert.deepEqual(decision.body.input[0].content[0].data, { kind: 'issue', title: 'Crash', body: 'It crashes on start.' });
+    assert.deepEqual(decision.body.input[0].content[0].data, {
+      repository: { name: 'o/r', description: 'Labels issues from label descriptions' },
+      kind: 'issue',
+      title: 'Crash',
+      body: 'It crashes on start.',
+    });
     assert.deepEqual(
       decision.body.questions.map((question) => question.name),
       ['l0', 'l1'],
@@ -217,6 +225,7 @@ describe('run', () => {
     assert.ok(calls.some((call) => call.url === `${API}/repos/o/r/pulls/5/files?per_page=100`));
     const sent = calls.find((call) => call.url === DECISIONS);
     assert.deepEqual(sent.body.input[0].content[0].data, {
+      repository: { name: 'o/r', description: 'Labels issues from label descriptions' },
       kind: 'pull_request',
       title: 'Fix typo',
       body: '',
@@ -243,8 +252,18 @@ describe('run', () => {
     const result = await run({ env, fetch, log });
 
     assert.equal(calls.some((call) => call.url === DECISIONS), false);
+    assert.equal(calls.some((call) => call.url === `${API}/repos/o/r`), false, 'the repository is read only to ask');
     assert.deepEqual(result.applied, []);
     assert.match(await readFile(files.summary, 'utf8'), /\| `meta` \| — \| no description \|/);
+  });
+
+  it('names the repository without a description when it has none', async () => {
+    const { env, log } = await setup();
+    const { calls, fetch } = fakeFetch({ repoResponse: { full_name: 'o/r', description: null } });
+
+    await run({ env, fetch, log });
+
+    assert.deepEqual(calls.find((call) => call.url === DECISIONS).body.input[0].content[0].data.repository, { name: 'o/r' });
   });
 
   function jevFetch(host) {
@@ -279,6 +298,7 @@ describe('run', () => {
 
     assert.equal(sent().model, 'jev-1.13.0');
     assert.ok(sent().questions.l0.type === 'noul');
+    assert.deepEqual(sent().state.repository, { name: 'o/r', description: 'Labels issues from label descriptions' });
     assert.deepEqual(result.applied, ['docs']);
   });
 
@@ -455,6 +475,7 @@ describe('the action entry point', () => {
         return res.end(JSON.stringify({ model: 'gpt-6-luna', answers: [{ type: 'predicate', name: 'l0', probability: 0.9 }] }));
       }
       if (req.url.startsWith('/repos/o/r/labels')) return res.end(JSON.stringify(labels));
+      if (req.url === '/repos/o/r') return res.end(JSON.stringify(repo));
       res.end('[]');
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -467,6 +488,10 @@ describe('the action entry point', () => {
       });
 
       assert.match(stdout, /^"bug": 0\.900 \(applied\)$/m);
+      assert.deepEqual(requests.find((request) => request.url === '/v1/decisions').body.input[0].content[0].data.repository, {
+        name: 'o/r',
+        description: 'Labels issues from label descriptions',
+      });
       assert.deepEqual(requests.at(-1), { method: 'POST', url: '/repos/o/r/issues/12/labels', body: { labels: ['bug'] }, agent: 'glance-labeler' });
       assert.ok(requests.every((request) => request.agent === 'glance-labeler'), 'GitHub rejects requests without a User-Agent');
       assert.match(await readFile(files.output, 'utf8'), /^labels=\["bug"\]$/m);

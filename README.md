@@ -90,8 +90,8 @@ takes at most 400 questions per request; narrow a large label set with `only-lab
 - **Exclude every label that gates automation** (`safe-to-test`, `automerge`, `approved`, anything a bot acts on)
   with `exclude-labels` or `only-labels`. Anyone who can open an issue can steer the model through its text.
 - **Never treat a label the model added as an authorization decision.**
-- **The issue title, body and file list, and the API key, are sent to `endpoint`.** Redirects are refused, so they
-  go nowhere else.
+- **The issue title, body and file list, the repository name and description, and the API key, are sent to
+  `endpoint`.** Redirects are refused, so they go nowhere else.
 
 ## License
 
