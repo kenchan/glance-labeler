@@ -56,12 +56,19 @@ export function plan(repoLabels, subject, { only = [], excludes = [] } = {}) {
   return { questions, skipped };
 }
 
-export function modelInput(subject) {
+export function modelInput(subject, repository) {
   const body =
     subject.body.length > MAX_BODY_CHARS
       ? `${subject.body.slice(0, MAX_BODY_CHARS).toWellFormed()}\n\n[truncated]`
       : subject.body;
-  return { kind: subject.kind, title: subject.title, body, ...(subject.files === undefined ? {} : { files: subject.files }) };
+  const description = typeof repository.description === 'string' ? repository.description.trim() : '';
+  return {
+    repository: { name: repository.name, ...(description ? { description } : {}) },
+    kind: subject.kind,
+    title: subject.title,
+    body,
+    ...(subject.files === undefined ? {} : { files: subject.files }),
+  };
 }
 
 // Paths and line counts only, no patches: jev-labeler measured that diffs cost tokens without improving any label.

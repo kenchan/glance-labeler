@@ -82,9 +82,11 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
   if (subject.kind === 'pull_request') subject.files = fileList(await gh.files(subject.number), item.changed_files);
 
   const { questions, skipped } = plan(await gh.labels(), subject, { only, excludes });
-  const answer = questions.length
-    ? await ask({ endpoint, apiKey, model, input: modelInput(subject), questions, fetch, sleep })
-    : { model, probabilities: {} };
+  let answer = { model, probabilities: {} };
+  if (questions.length) {
+    const repository = { name: env.GITHUB_REPOSITORY, description: (await gh.repository()).description };
+    answer = await ask({ endpoint, apiKey, model, input: modelInput(subject, repository), questions, fetch, sleep });
+  }
   const answeredBy = cleanModel(answer.model);
   const decision = decide(questions, answer.probabilities, threshold);
 
