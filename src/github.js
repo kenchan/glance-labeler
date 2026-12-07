@@ -21,20 +21,27 @@ export function github({ apiUrl = 'https://api.github.com', token, repository, f
     return response.json();
   };
 
+  const all = async (path) => {
+    const items = [];
+    for (let page = 1; ; page++) {
+      const batch = await request('GET', `${path}?per_page=100&page=${page}`);
+      items.push(...batch);
+      if (batch.length < 100) return items;
+    }
+  };
+
   return {
-    async labels() {
-      const labels = [];
-      for (let page = 1; ; page++) {
-        const batch = await request('GET', `/labels?per_page=100&page=${page}`);
-        labels.push(...batch.map(({ name, description }) => ({ name, description })));
-        if (batch.length < 100) return labels;
-      }
-    },
+    labels: async () => (await all('/labels')).map(({ name, description }) => ({ name, description })),
     repository: () => request('GET', ''),
     issue: (number) => request('GET', `/issues/${number}`),
     pull: (number) => request('GET', `/pulls/${number}`),
-    // One page only: the total comes from the pull request's changed_files, so paging further would add nothing sent.
-    files: (number) => request('GET', `/pulls/${number}/files?per_page=100`),
+    diffStat: async (number) =>
+      (await all(`/pulls/${number}/files`)).map(({ filename, status, additions, deletions }) => ({
+        path: filename,
+        status,
+        additions,
+        deletions,
+      })),
     addLabels: (number, labels) => request('POST', `/issues/${number}/labels`, { labels }),
   };
 }

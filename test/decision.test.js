@@ -70,7 +70,7 @@ describe('cleanModel', () => {
 describe('ask with the OpenAI Decisions API', () => {
   const endpoint = 'https://api.openai.com/v1/decisions';
 
-  it('sends predicate questions named by id and the subject as JSON input', async () => {
+  it('sends predicate questions named by id and the input as JSON', async () => {
     const { calls, fetch } = recorder(json({ model: 'gpt-6-luna', answers: [{ type: 'refusal', name: 'l0' }] }));
     await ask({ endpoint, apiKey: 'sk-test', model: 'gpt-6-luna', input, questions, fetch });
 
@@ -134,7 +134,7 @@ describe('ask with the OpenAI Decisions API', () => {
 describe('ask with the Jev API', () => {
   const endpoint = 'https://api.typesafe.ai/v1/systemone';
 
-  it('sends noul questions keyed by id and the subject as state', async () => {
+  it('sends noul questions keyed by id and the input as state', async () => {
     const { calls, fetch } = recorder(json({ model: 'jev-1.13.0', answers: { l0: { type: 'noul', noul: 0.5 } } }));
     await ask({ endpoint, apiKey: 'k', model: 'jev-1.13.0', input, questions, fetch });
 

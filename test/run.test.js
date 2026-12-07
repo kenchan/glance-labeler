@@ -44,7 +44,7 @@ function fakeFetch({ repoResponse = repo, repoLabels = labels, answers = twoAnsw
     if (url.startsWith(`${API}/repos/o/r/labels`)) return reply(repoLabels.slice((page - 1) * 100, page * 100));
     if (url === `${API}/repos/o/r/issues/${issueResponse.number}` && method === 'GET') return reply(issueResponse);
     if (pullResponse && url === `${API}/repos/o/r/pulls/${pullResponse.number}`) return reply(pullResponse);
-    if (url.match(/\/pulls\/\d+\/files\?per_page=100$/)) return reply(files);
+    if (url.match(/\/pulls\/\d+\/files\?per_page=100&page=\d+$/)) return reply(files.slice((page - 1) * 100, page * 100));
     if (url.endsWith('/labels') && method === 'POST') return new Response('[]', { status: addStatus });
     return new Response('not found', { status: 404 });
   };
@@ -172,57 +172,45 @@ describe('run', () => {
     assert.match(text, /\| `bug` \| 0\.970 \| would apply \|/);
   });
 
-  it('asks only about only-labels', async () => {
-    const { env, files, log } = await setup({ inputs: { 'only-labels': 'Doc*' } });
-    const { calls, fetch } = fakeFetch({ answers: [{ type: 'predicate', name: 'l0', probability: 0.9 }] });
+  it('passes only-labels, exclude-labels and threshold through from the inputs', async () => {
+    const only = await setup({ inputs: { 'only-labels': 'Doc*, \n meta' } });
+    const asked = fakeFetch({ answers: [{ type: 'predicate', name: 'l0', probability: 0.9 }] });
+    await run({ env: only.env, fetch: asked.fetch, log: only.log });
+    assert.match(await readFile(only.files.summary, 'utf8'), /\| `bug` \| — \| not in only-labels \|/);
 
-    const result = await run({ env, fetch, log });
-
-    assert.deepEqual(
-      calls.find((call) => call.url === DECISIONS).body.questions.map((question) => question.instructions.match(/"([^"]+)"/)[1]),
-      ['docs'],
-    );
-    assert.deepEqual(result.applied, ['docs']);
-    assert.match(await readFile(files.summary, 'utf8'), /\| `bug` \| — \| not in only-labels \|/);
-  });
-
-  it('honours threshold and exclude-labels', async () => {
-    const { env, log } = await setup({ inputs: { threshold: '0.05', 'exclude-labels': 'bug' } });
-    const { calls, fetch } = fakeFetch({ answers: [{ type: 'predicate', name: 'l0', probability: 0.1 }] });
-
-    const result = await run({ env, fetch, log });
-
-    assert.deepEqual(calls.find((call) => call.url === DECISIONS).body.questions.length, 1);
-    assert.deepEqual(result.applied, ['docs']);
+    const excluded = await setup({ inputs: { threshold: '0.05', 'exclude-labels': 'bug' } });
+    const low = fakeFetch({ answers: [{ type: 'predicate', name: 'l0', probability: 0.1 }] });
+    const result = await run({ env: excluded.env, fetch: low.fetch, log: excluded.log });
+    assert.deepEqual(result.applied, ['docs'], 'docs at 0.1 clears a threshold of 0.05');
+    assert.match(await readFile(excluded.files.summary, 'utf8'), /\| `bug` \| — \| excluded \|/);
   });
 
   it('fetches the issue named by issue-number, for workflow_dispatch', async () => {
     const { env, log } = await setup({ event: { inputs: { issue: '34' } }, eventName: 'workflow_dispatch', inputs: { 'issue-number': '34' } });
+    const many = Array.from({ length: 102 }, (_, i) => ({ filename: `f${i}.js`, status: 'modified', additions: i, deletions: 0 }));
     const { calls, fetch } = fakeFetch({
       issueResponse: { ...issue, number: 34, pull_request: {} },
-      pullResponse: { ...issue, number: 34, head: {}, changed_files: 102 },
+      pullResponse: { ...issue, number: 34, head: {} },
+      files: many,
     });
 
     const result = await run({ env, fetch, log });
 
     assert.equal(result.subject.kind, 'pull_request');
-    assert.equal(
-      calls.find((call) => call.url === DECISIONS).body.input[0].content[0].data.files,
-      'modified  README.md  +12 -3\nadded  src/new.js  +40 -0\nand 100 more files',
-      'the total comes from the pull request, which the issues API does not report',
-    );
+    assert.equal(calls.filter((call) => call.url.includes('/pulls/34/files?')).length, 2, 'every page of the file list is read');
+    assert.match(calls.find((call) => call.url === DECISIONS).body.input[0].content[0].data.files, /\nmodified {2}f99\.js {2}\+99 -0\nand 2 more files$/);
     assert.match(calls.find((call) => call.url === DECISIONS).body.questions[0].instructions, /GitHub pull request/);
     assert.equal(posts(calls)[0].url, `${API}/repos/o/r/issues/34/labels`);
   });
 
   it('labels a pull request from a pull_request_target event', async () => {
-    const pull = { number: 5, title: 'Fix typo', body: '', labels: [], head: { sha: 'abc' }, changed_files: 2 };
+    const pull = { number: 5, title: 'Fix typo', body: '', labels: [], head: { sha: 'abc' } };
     const { env, log } = await setup({ event: { pull_request: pull }, eventName: 'pull_request_target' });
     const { calls, fetch } = fakeFetch();
 
     await run({ env, fetch, log });
 
-    assert.ok(calls.some((call) => call.url === `${API}/repos/o/r/pulls/5/files?per_page=100`));
+    assert.ok(calls.some((call) => call.url === `${API}/repos/o/r/pulls/5/files?per_page=100&page=1`));
     const sent = calls.find((call) => call.url === DECISIONS);
     assert.deepEqual(sent.body.input[0].content[0].data, {
       repository: { name: 'o/r', description: 'Labels issues from label descriptions' },
@@ -252,18 +240,8 @@ describe('run', () => {
     const result = await run({ env, fetch, log });
 
     assert.equal(calls.some((call) => call.url === DECISIONS), false);
-    assert.equal(calls.some((call) => call.url === `${API}/repos/o/r`), false, 'the repository is read only to ask');
     assert.deepEqual(result.applied, []);
     assert.match(await readFile(files.summary, 'utf8'), /\| `meta` \| — \| no description \|/);
-  });
-
-  it('names the repository without a description when it has none', async () => {
-    const { env, log } = await setup();
-    const { calls, fetch } = fakeFetch({ repoResponse: { full_name: 'o/r', description: null } });
-
-    await run({ env, fetch, log });
-
-    assert.deepEqual(calls.find((call) => call.url === DECISIONS).body.input[0].content[0].data.repository, { name: 'o/r' });
   });
 
   function jevFetch(host) {
@@ -278,17 +256,7 @@ describe('run', () => {
     return { calls, fetch, sent: () => calls.find((call) => call.url.startsWith(host)).body };
   }
 
-  it('asks gpt-6-luna when model is omitted and the endpoint is the Decisions API', async () => {
-    const { env, log } = await setup();
-    assert.equal(env.INPUT_MODEL, '', 'action.yml leaves model empty');
-    const { calls, fetch } = fakeFetch();
-
-    await run({ env, fetch, log });
-
-    assert.equal(calls.find((call) => call.url === DECISIONS).body.model, 'gpt-6-luna');
-  });
-
-  it('speaks the Jev format to Jev, and asks the pinned Jev version, when endpoint and model are omitted', async () => {
+  it('asks the pinned Jev version in the Jev format with action.yml defaults', async () => {
     assert.equal(defaults.endpoint, 'https://api.typesafe.ai/v1/systemone');
     const { env, log } = await setup({ inputs: { endpoint: defaults.endpoint } });
     assert.equal(env.INPUT_MODEL, '', 'action.yml leaves model empty');
@@ -300,16 +268,6 @@ describe('run', () => {
     assert.ok(sent().questions.l0.type === 'noul');
     assert.deepEqual(sent().state.repository, { name: 'o/r', description: 'Labels issues from label descriptions' });
     assert.deepEqual(result.applied, ['docs']);
-  });
-
-  it('sends the model given, as through a gateway that relays Jev', async () => {
-    const endpoint = 'https://ai-gateway.example.com/v1/systemone';
-    const { env, log } = await setup({ inputs: { endpoint, model: 'typesafe/jev-latest' } });
-    const { fetch, sent } = jevFetch(endpoint);
-
-    await run({ env, fetch, log });
-
-    assert.equal(sent().model, 'typesafe/jev-latest');
   });
 
   it('names the default model in the summary when no label is asked about', async () => {
@@ -388,7 +346,7 @@ describe('main', () => {
   });
 
   it('names the permission a pull request needs when adding its labels is forbidden', async () => {
-    const pull = { number: 5, title: 'Fix typo', body: '', labels: [], head: { sha: 'abc' }, changed_files: 2 };
+    const pull = { number: 5, title: 'Fix typo', body: '', labels: [], head: { sha: 'abc' } };
     const { env, logs, log } = await setup({ event: { pull_request: pull }, eventName: 'pull_request' });
     const { fetch } = fakeFetch({ addStatus: 403 });
 

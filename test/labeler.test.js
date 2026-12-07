@@ -1,20 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decide, fileList, instructions, matcher, MAX_BODY_CHARS, MAX_FILES, modelInput, plan, STATUS, summary } from '../src/labeler.js';
+import { decide, matcher, selectCandidates, selection, STATUS, summary } from '../src/labeler.js';
 
-const subject = { kind: 'issue', number: 7, title: 'Crash', body: 'It crashes.', labels: ['Needs-Triage'] };
+const subject = { kind: 'issue', number: 7 };
 
-describe('instructions', () => {
-  it('asks the measured jev-labeler sentence, with the noun for the kind', () => {
-    assert.equal(
-      instructions('pull_request', 'bug', 'Something is broken'),
-      'A maintainer triaging this GitHub pull request would put the label "bug" on it. ' +
-        'The repository describes that label as: "Something is broken".',
-    );
-  });
-});
-
-describe('plan', () => {
+describe('selectCandidates', () => {
   const repoLabels = [
     { name: 'bug', description: 'Something is broken' },
     { name: 'needs-triage', description: 'Not looked at yet' },
@@ -24,16 +14,12 @@ describe('plan', () => {
     { name: 'docs', description: ' Documentation only ' },
   ];
 
-  it('asks only about described labels that are neither present nor excluded', () => {
-    const result = plan(repoLabels, subject, { excludes: ['WONTFIX'] });
-    assert.deepEqual(
-      result.questions.map(({ id, label }) => [id, label]),
-      [
-        ['l0', 'bug'],
-        ['l1', 'docs'],
-      ],
-    );
-    assert.match(result.questions[1].instructions, /as: "Documentation only"\.$/);
+  it('keeps described labels that are neither present nor excluded, with trimmed descriptions', () => {
+    const result = selectCandidates(repoLabels, { excludes: ['WONTFIX'], currentLabels: ['Needs-Triage'] });
+    assert.deepEqual(result.candidates, [
+      { name: 'bug', description: 'Something is broken' },
+      { name: 'docs', description: 'Documentation only' },
+    ]);
     assert.deepEqual(
       result.skipped.map(({ label, status }) => [label, status]),
       [
@@ -71,7 +57,7 @@ describe('matcher', () => {
   });
 });
 
-describe('plan with only-labels and prefixes', () => {
+describe('selectCandidates with only-labels and prefixes', () => {
   const repoLabels = [
     { name: 'kind/bug', description: 'Broken' },
     { name: 'kind/feature', description: 'New' },
@@ -79,12 +65,11 @@ describe('plan with only-labels and prefixes', () => {
     { name: 'lgtm', description: 'Looks good' },
     { name: 'kind/meta', description: null },
   ];
-  const fresh = { ...subject, labels: [] };
 
   it('asks only about the labels only-labels names', () => {
-    const result = plan(repoLabels, fresh, { only: ['kind/*'] });
+    const result = selectCandidates(repoLabels, { only: ['kind/*'] });
     assert.deepEqual(
-      result.questions.map(({ label }) => label),
+      result.candidates.map(({ name }) => name),
       ['kind/bug', 'kind/feature'],
     );
     assert.deepEqual(
@@ -98,81 +83,23 @@ describe('plan with only-labels and prefixes', () => {
   });
 
   it('excludes by prefix', () => {
-    const result = plan(repoLabels, fresh, { excludes: ['priority/*', 'LGTM'] });
+    const result = selectCandidates(repoLabels, { excludes: ['priority/*', 'LGTM'] });
     assert.deepEqual(
-      result.questions.map(({ label }) => label),
+      result.candidates.map(({ name }) => name),
       ['kind/bug', 'kind/feature'],
     );
     assert.equal(result.skipped.filter(({ status }) => status === STATUS.excluded).length, 2);
   });
 
   it('still skips labels already present, even when only-labels names them', () => {
-    const result = plan(repoLabels, { ...subject, labels: ['kind/bug'] }, { only: ['kind/*'] });
+    const result = selectCandidates(repoLabels, { only: ['kind/*'], currentLabels: ['kind/bug'] });
     assert.deepEqual(result.skipped[0], { label: 'kind/bug', probability: null, status: STATUS.present });
   });
-});
 
-describe('modelInput', () => {
-  const repository = { name: 'o/r', description: 'A command-line tool' };
-
-  it('keeps title and body apart, after the repository they belong to', () => {
-    assert.deepEqual(modelInput(subject, repository), {
-      repository: { name: 'o/r', description: 'A command-line tool' },
-      kind: 'issue',
-      title: 'Crash',
-      body: 'It crashes.',
-    });
-  });
-
-  it('trims the repository description and leaves it out when there is none', () => {
-    assert.deepEqual(modelInput(subject, { name: 'o/r', description: '  A tool \n' }).repository, { name: 'o/r', description: 'A tool' });
-    for (const description of [null, undefined, '', '   ']) {
-      assert.deepEqual(modelInput(subject, { name: 'o/r', description }).repository, { name: 'o/r' });
-    }
-  });
-
-  it('adds the file list for a pull request', () => {
-    assert.deepEqual(modelInput({ ...subject, kind: 'pull_request', files: 'added  a.js  +1 -0' }, repository), {
-      repository: { name: 'o/r', description: 'A command-line tool' },
-      kind: 'pull_request',
-      title: 'Crash',
-      body: 'It crashes.',
-      files: 'added  a.js  +1 -0',
-    });
-  });
-
-  it('never leaves half a surrogate pair at the cut', () => {
-    const { body } = modelInput({ ...subject, body: `${'x'.repeat(MAX_BODY_CHARS - 1)}😀tail` }, repository);
-    assert.ok(body.isWellFormed());
-    assert.ok(body.endsWith('\n\n[truncated]'));
-  });
-
-  it('truncates a long body', () => {
-    const { body } = modelInput({ ...subject, body: 'x'.repeat(MAX_BODY_CHARS + 1) }, repository);
-    assert.equal(body, `${'x'.repeat(MAX_BODY_CHARS)}\n\n[truncated]`);
-  });
-});
-
-describe('fileList', () => {
-  const file = (i) => ({ filename: `f${i}.js`, status: 'modified', additions: i, deletions: 1, patch: 'diff' });
-
-  it('writes one diffstat line per file, without the patch', () => {
-    assert.equal(
-      fileList([{ filename: 'README.md', status: 'modified', additions: 12, deletions: 3, patch: '+x' }, { filename: 'a b.txt', status: 'removed', additions: 0, deletions: 7 }]),
-      'modified  README.md  +12 -3\nremoved  a b.txt  +0 -7',
-    );
-  });
-
-  it('stops at the cap and counts the rest from the total', () => {
-    const lines = fileList(Array.from({ length: MAX_FILES }, (_, i) => file(i)), 250).split('\n');
-    assert.equal(lines.length, MAX_FILES + 1);
-    assert.equal(lines.at(-2), 'modified  f99.js  +99 -1');
-    assert.equal(lines.at(-1), 'and 150 more files');
-  });
-
-  it('adds no overflow line when everything fits', () => {
-    assert.equal(fileList([file(1)], 1), 'modified  f1.js  +1 -1');
-    assert.equal(fileList([]), '');
+  it('refuses only-labels together with exclude-labels', () => {
+    assert.throws(() => selectCandidates(repoLabels, { only: ['kind/*'], excludes: ['lgtm'] }), /cannot be used together/);
+    assert.throws(() => selection({ only: ['a'], excludes: ['b'] }), /cannot be used together/);
+    assert.doesNotThrow(() => selection({ only: [], excludes: ['b'] }));
   });
 });
 

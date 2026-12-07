@@ -1,7 +1,9 @@
 import { appendFile, readFile } from 'node:fs/promises';
-import { ask, cleanModel, DEFAULT_MODEL, parseEndpoint } from './decision.js';
+import { parseEndpoint } from './decision.js';
 import { github } from './github.js';
-import { decide, fileList, modelInput, plan, shownStatus, summary } from './labeler.js';
+import { decideLabels } from './decide-labels.js';
+import { modelInput } from './kinds.js';
+import { selectCandidates, selection, shownStatus, summary } from './labeler.js';
 
 export function parseThreshold(raw) {
   const value = raw === '' ? Number.NaN : Number(raw);
@@ -52,11 +54,11 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
   log(`::add-mask::${escapeCommand(apiKey)}`);
 
   const endpoint = input('endpoint');
-  const model = input('model') || DEFAULT_MODEL[parseEndpoint(endpoint).api];
+  parseEndpoint(endpoint);
   const threshold = parseThreshold(input('threshold'));
   const only = parseList(input('only-labels'));
   const excludes = parseList(input('exclude-labels'));
-  if (only.length && excludes.length) throw new Error('only-labels and exclude-labels cannot be used together.');
+  selection({ only, excludes });
   const dryRun = parseBoolean(input('dry-run'), 'dry-run');
   const issueNumber = input('issue-number');
   if (issueNumber && !/^[1-9]\d*$/.test(issueNumber)) {
@@ -79,16 +81,25 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
     }
   }
   const subject = toSubject(item);
-  if (subject.kind === 'pull_request') subject.files = fileList(await gh.files(subject.number), item.changed_files);
-
-  const { questions, skipped } = plan(await gh.labels(), subject, { only, excludes });
-  let answer = { model, probabilities: {} };
-  if (questions.length) {
-    const repository = { name: env.GITHUB_REPOSITORY, description: (await gh.repository()).description };
-    answer = await ask({ endpoint, apiKey, model, input: modelInput(subject, repository), questions, fetch, sleep });
-  }
-  const answeredBy = cleanModel(answer.model);
-  const decision = decide(questions, answer.probabilities, threshold);
+  const repository = { name: env.GITHUB_REPOSITORY, description: (await gh.repository()).description };
+  const { candidates, skipped } = selectCandidates(await gh.labels(), { only, excludes, currentLabels: subject.labels });
+  const decision = await decideLabels({
+    input: modelInput({
+      repository,
+      item: {
+        kind: subject.kind,
+        title: subject.title,
+        body: subject.body,
+        ...(subject.kind === 'pull_request' ? { diffStat: await gh.diffStat(subject.number) } : {}),
+      },
+    }),
+    candidates,
+    threshold,
+    model: { endpoint, apiKey, name: input('model') },
+    fetch,
+    sleep,
+  });
+  const answeredBy = decision.model;
 
   // Labels first: the summary and outputs must not claim labels that a failed write never applied.
   let writeError;
@@ -121,7 +132,7 @@ export async function run({ env = process.env, fetch = globalThis.fetch, sleep, 
         `model=${answeredBy}\n`,
     );
   }
-  return { subject, ...decision, model: answeredBy };
+  return { subject, skipped, ...decision };
 }
 
 export async function main(options) {

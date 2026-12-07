@@ -1,7 +1,4 @@
-export const MAX_BODY_CHARS = 6000;
-export const MAX_FILES = 100;
-
-const NOUN = { issue: 'GitHub issue', pull_request: 'GitHub pull request' };
+import { kindOf } from './kinds.js';
 
 export const STATUS = {
   applied: 'applied',
@@ -14,14 +11,6 @@ export const STATUS = {
 };
 
 export const shownStatus = (status, dryRun) => (dryRun && status === STATUS.applied ? 'would apply' : status);
-
-// jev-labeler-action's wording, not reworded: its accuracy was measured with exactly this sentence.
-export function instructions(kind, label, description) {
-  return (
-    `A maintainer triaging this ${NOUN[kind]} would put the label "${label}" on it. ` +
-    `The repository describes that label as: "${description}".`
-  );
-}
 
 const canonical = (name) => name.trim().toLowerCase();
 
@@ -36,49 +25,26 @@ export function matcher(patterns) {
   return (name) => exact.has(canonical(name)) || prefixes.some((prefix) => canonical(name).startsWith(prefix));
 }
 
-export function plan(repoLabels, subject, { only = [], excludes = [] } = {}) {
-  const present = new Set(subject.labels.map(canonical));
-  const isOnly = matcher(only);
-  const isExcluded = matcher(excludes);
-  const questions = [];
+export function selection({ only = [], excludes = [] } = {}) {
+  if (only.length && excludes.length) throw new Error('only-labels and exclude-labels cannot be used together.');
+  return { isOnly: only.length ? matcher(only) : () => true, isExcluded: matcher(excludes) };
+}
+
+export function selectCandidates(labels, { only = [], excludes = [], currentLabels = [] } = {}) {
+  const { isOnly, isExcluded } = selection({ only, excludes });
+  const present = new Set(currentLabels.map(canonical));
+  const candidates = [];
   const skipped = [];
 
-  for (const { name, description } of repoLabels) {
-    const key = canonical(name);
+  for (const { name, description } of labels) {
     const text = description?.trim();
-    if (present.has(key)) skipped.push({ label: name, probability: null, status: STATUS.present });
-    else if (only.length && !isOnly(name)) skipped.push({ label: name, probability: null, status: STATUS.notOnly });
+    if (present.has(canonical(name))) skipped.push({ label: name, probability: null, status: STATUS.present });
+    else if (!isOnly(name)) skipped.push({ label: name, probability: null, status: STATUS.notOnly });
     else if (isExcluded(name)) skipped.push({ label: name, probability: null, status: STATUS.excluded });
     else if (!text) skipped.push({ label: name, probability: null, status: STATUS.undescribed });
-    // Generated ids rather than label names: names are arbitrary text and the APIs constrain question keys.
-    else questions.push({ id: `l${questions.length}`, label: name, instructions: instructions(subject.kind, name, text) });
+    else candidates.push({ name, description: text });
   }
-  return { questions, skipped };
-}
-
-export function modelInput(subject, repository) {
-  const body =
-    subject.body.length > MAX_BODY_CHARS
-      ? `${subject.body.slice(0, MAX_BODY_CHARS).toWellFormed()}\n\n[truncated]`
-      : subject.body;
-  const description = typeof repository.description === 'string' ? repository.description.trim() : '';
-  return {
-    repository: { name: repository.name, ...(description ? { description } : {}) },
-    kind: subject.kind,
-    title: subject.title,
-    body,
-    ...(subject.files === undefined ? {} : { files: subject.files }),
-  };
-}
-
-// Paths and line counts only, no patches: jev-labeler measured that diffs cost tokens without improving any label.
-export function fileList(files, total = files.length) {
-  const lines = files
-    .slice(0, MAX_FILES)
-    .map(({ filename, status, additions, deletions }) => `${status}  ${filename}  +${additions} -${deletions}`);
-  const rest = total - lines.length;
-  if (rest > 0) lines.push(`and ${rest} more files`);
-  return lines.join('\n');
+  return { candidates, skipped };
 }
 
 export function decide(questions, probabilities, threshold) {
@@ -98,7 +64,7 @@ export function decide(questions, probabilities, threshold) {
 
 export function summary({ subject, model, threshold, dryRun, applied, rows }) {
   const sorted = [...rows].sort((a, b) => (b.probability ?? -1) - (a.probability ?? -1));
-  const noun = subject.kind === 'pull_request' ? 'Pull request' : 'Issue';
+  const noun = kindOf(subject.kind).heading;
   const verdict = dryRun
     ? `Dry run: nothing was applied. Would apply: ${list(applied)}.`
     : `Applied: ${list(applied)}.`;
