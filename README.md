@@ -1,13 +1,34 @@
 # Glance Labeler
 
-Labels issues and pull requests by what their title and body say. For every repository label that has a
-description, it asks a decision model one yes/no question built from that description, and adds the labels whose
-probability reaches a threshold. It only adds labels; it never removes, comments or edits.
+Labels issues and pull requests by what their title and body say, judging only by metadata the repository already
+has on GitHub. For every label that has a description, it asks a decision model one yes/no question built from that
+description, with the repository's name and description as context, and adds the labels whose probability reaches
+a threshold. There is no prompt or configuration file: to change what it decides, edit the descriptions. It only
+adds labels; it never removes, comments or edits.
+
+| Input to the model | From |
+| --- | --- |
+| Name and description of each label, one question per label | The repository's labels |
+| Name and description of the repository | The repository's About |
+| Title, and body up to 6,000 characters | The issue or pull request |
+| Changed files, one path-and-line-count line each, at most 100; never the diff | Pull requests only |
+
+Nothing else is sent: no comments, no diff, no other metadata. Labels without a description, and labels already on
+the issue or pull request, are not asked about.
+
+| Output | Content |
+| --- | --- |
+| Labels added | Those at or above `threshold`; none with `dry-run` |
+| `labels` | JSON array of the labels applied, or that would be with `dry-run` |
+| `probabilities` | JSON object of the probability for each label asked |
+| `model` | The model as the API reported it |
+| Job Summary | Every label with its probability and result |
 
 ## Quick start
 
 Store a [TypeSafe](https://docs.typesafe.ai) API key as a secret (`gh secret set TYPESAFE_API_KEY`), give your
-labels precise descriptions, and add `.github/workflows/label.yml`:
+labels precise descriptions and the repository a description (its About text), and add
+`.github/workflows/label.yml`:
 
 ```yaml
 name: Label
@@ -44,7 +65,6 @@ With a [lockfile](https://docs.github.com/en/actions/concepts/security/workflow-
 
 ## Pull requests
 
-The model also sees the changed files, one `git diff --stat`-like line each (at most 100), never the diff itself.
 Labelling a pull request needs `pull-requests: write`; `issues: write` alone is refused.
 
 - **Pull requests from branches of the repository:** trigger on `pull_request`. Forks and Dependabot get no
@@ -71,9 +91,6 @@ Labelling a pull request needs `pull-requests: write`; `issues: write` alone is 
 | `issue-number` | *(from the event)* | Issue or pull request to label, for `workflow_dispatch`. |
 | `github-token` | `${{ github.token }}` | Needs `issues: write` for an issue, `pull-requests: write` for a pull request. |
 
-Labels without a description, and labels already on the issue, are not asked about. Outputs: `labels` (JSON array
-applied), `probabilities` (JSON object per label asked) and `model` (as the API reported it).
-
 ## Endpoints
 
 | API | `endpoint` | `model` default |
@@ -90,8 +107,7 @@ takes at most 400 questions per request; narrow a large label set with `only-lab
 - **Exclude every label that gates automation** (`safe-to-test`, `automerge`, `approved`, anything a bot acts on)
   with `exclude-labels` or `only-labels`. Anyone who can open an issue can steer the model through its text.
 - **Never treat a label the model added as an authorization decision.**
-- **The issue title, body and file list, the repository name and description, and the API key, are sent to
-  `endpoint`.** Redirects are refused, so they go nowhere else.
+- **The inputs above and the API key are sent to `endpoint`.** Redirects are refused, so they go nowhere else.
 
 ## License
 
