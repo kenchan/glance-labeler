@@ -1,6 +1,6 @@
 name: Glance Labeler
 description: >-
-  Labels issues and pull requests from label descriptions with a decision model that returns only probabilities.
+  AI labeler for issues and pull requests: decides each label from its description, using only GitHub metadata.
 author: Kenichi Takahashi
 
 branding:
